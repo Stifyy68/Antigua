@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 
 type Market = "BURSA" | "CRYPTO";
 type Method = "CASH" | "TRANSFER";
+type TabKey = "TRADING" | "SIMS";
 
 type Candle = {
   t: number;      // 0..100 (progres)
@@ -29,7 +30,51 @@ type Statement = {
   note?: string;
 };
 
+/* =========================  APP  ========================= */
+
 export default function Page() {
+  const [activeTab, setActiveTab] = useState<TabKey>("TRADING");
+
+  return (
+    <div style={styles.page}>
+      {/* Header */}
+      <div style={styles.header}>
+        <div style={styles.brand}>
+          <span style={styles.logo}>¥</span>
+          <span style={styles.title}>Stifyy Trading</span>
+        </div>
+
+        {/* Tabs */}
+        <div style={styles.tabs}>
+          <button
+            onClick={() => setActiveTab("TRADING")}
+            style={{
+              ...styles.tabBtn,
+              background: activeTab === "TRADING" ? "#16a34a" : "#111827",
+            }}
+          >
+            Trading
+          </button>
+          <button
+            onClick={() => setActiveTab("SIMS")}
+            style={{
+              ...styles.tabBtn,
+              background: activeTab === "SIMS" ? "#2563eb" : "#111827",
+            }}
+          >
+            Simulări
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "TRADING" ? <TradingView /> : <SimsView />}
+    </div>
+  );
+}
+
+/* =========================  TRADING VIEW  ========================= */
+
+function TradingView() {
   // Wallet
   const [dirtyMoney, setDirtyMoney] = useState<number>(10_000_000);
   const [cleanCash, setCleanCash] = useState<number>(0);
@@ -76,8 +121,12 @@ export default function Page() {
   const fmt = (n: number) =>
     n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
-  const lossRange = (m: Market) =>
-    m === "BURSA" ? { min: 0.29, max: 0.32 } : { min: 0.20, max: 0.40 };
+  const lossRange = (m: Market | "CLASIC") => {
+    if (m === "BURSA") return { min: 0.29, max: 0.32 };
+    if (m === "CRYPTO") return { min: 0.20, max: 0.40 };
+    // CLASIC (pentru referință aici dacă vei avea nevoie)
+    return { min: 0.22, max: 0.29 };
+  };
 
   const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
@@ -218,7 +267,6 @@ export default function Page() {
     const fee = method === "TRANSFER" ? gross * 0.04 : 0;
     const net = gross - fee;
 
-    // „ce lipsește”
     let missing = 0;
     if (payload.context === "COMPLETE") {
       missing = amount * loss;
@@ -227,7 +275,6 @@ export default function Page() {
       missing = processed * loss;
     }
 
-    // murdar/curat
     if (payload.context === "COMPLETE") {
       setDirtyMoney((d) => d - amount);
     } else {
@@ -248,7 +295,7 @@ export default function Page() {
       fee,
       net,
       lossPct: loss,
-      status: (isRaid ? "PENDING" : "SETTLED") as const, // <<< as const
+      status: (isRaid ? "PENDING" : "SETTLED") as const,
       policeFlag: method === "TRANSFER",
       releaseAt: isRaid ? now + cooldownSec * 1000 : undefined,
       note:
@@ -321,10 +368,9 @@ export default function Page() {
         const now = Date.now();
         const updated: Statement[] = prev.map((st) => {
           if (st.status === "PENDING" && st.releaseAt && now >= st.releaseAt) {
-            // eliberăm
             if (st.method === "CASH") setCleanCash((c) => c + st.net);
             else setBankBalance((b) => b + st.net);
-            return { ...st, status: "SETTLED" as const }; // <<< as const
+            return { ...st, status: "SETTLED" as const };
           }
           return st;
         });
@@ -341,21 +387,16 @@ export default function Page() {
   const totalIfWithdrawNow = cleanNow + returnedIfNow;
   const profitOnProcessedNow = cleanNow - processedAmt;
 
-  // ---- UI ----
   return (
-    <div style={styles.page}>
-      <div style={styles.header}>
-        <div style={styles.brand}>
-          <span style={styles.logo}>¥</span>
-          <span style={styles.title}>Stifyy Trading</span>
-        </div>
-        <div style={styles.wallet}>
-          <div>Murdari: <b style={{ color: "#f87171" }}>${fmt(dirtyMoney)}</b></div>
-          <div>Cash (curat): <b style={{ color: "#34d399" }}>${fmt(cleanCash)}</b></div>
-          <div>Banca (curat): <b style={{ color: "#60a5fa" }}>${fmt(bankBalance)}</b></div>
-        </div>
+    <div style={{ width: "100%", maxWidth: 1100 }}>
+      {/* Wallet row */}
+      <div style={styles.walletBar}>
+        <div>Murdari: <b style={{ color: "#f87171" }}>${fmt(dirtyMoney)}</b></div>
+        <div>Cash (curat): <b style={{ color: "#34d399" }}>${fmt(cleanCash)}</b></div>
+        <div>Banca (curat): <b style={{ color: "#60a5fa" }}>${fmt(bankBalance)}</b></div>
       </div>
 
+      {/* Card */}
       <div style={styles.card}>
         {/* Controls */}
         <div style={styles.controls}>
@@ -404,6 +445,18 @@ export default function Page() {
           <button onClick={resetSession} style={{ ...styles.btn, background: "#dc2626" }}>Reset</button>
         </div>
 
+        {/* Deposit */}
+        <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8 }}>
+          <input
+            type="number"
+            value={depositVal}
+            onChange={(e) => setDepositVal(parseFloat(e.target.value || "0"))}
+            style={{ ...styles.input, width: 160 }}
+          />
+          <button onClick={depositDirty} style={{ ...styles.btn, background: "#2563eb" }}>Depune murdar</button>
+          <span style={{ fontSize: 12, color: "#94a3b8" }}>(Adaugă bani murdari în wallet)</span>
+        </div>
+
         {/* Hash */}
         <div style={{ marginTop: 6, fontSize: 12, color: "#94a3b8" }}>
           {hash ? <>seed/hash: <span style={{ fontFamily: "monospace" }}>{hash.slice(0, 18)}...</span></> : "Nu este sesiune activă"}
@@ -412,14 +465,13 @@ export default function Page() {
         {/* Chart + Stats */}
         <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, marginTop: 16 }}>
           {/* Chart */}
-          <div style={styles.chartCard}>
-            <div style={{ fontSize: 13, color: "#cbd5e1", marginBottom: 6 }}>Grafic (candlestick, simulare)</div>
-            <canvas ref={canvasRef} width={800} height={360} style={styles.canvas} />
-            <div style={{ marginTop: 8, fontSize: 12, color: "#94a3b8" }}>
-              Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp;|&nbsp;
-              Loss range {market === "BURSA" ? "29–32%" : "20–40%"} — curent ~ {(currentLossRef.current * 100).toFixed(2)}%
-            </div>
-          </div>
+          <TradingChart
+            candles={candles}
+            progressPct={progressPct}
+            currentLossPct={currentLossRef.current}
+            market={market}
+            canvasRef={canvasRef}
+          />
 
           {/* Stats */}
           <div style={styles.statsCard}>
@@ -436,73 +488,335 @@ export default function Page() {
         </div>
 
         {/* Statements */}
-        <div style={{ marginTop: 18 }}>
-          <div style={{ fontSize: 14, color: "#cbd5e1", marginBottom: 6 }}>Extrase (tranzacții)</div>
-          <div style={styles.table}>
-            <div style={styles.trHeader}>
-              <span>Data</span><span>Piață</span><span>Metodă</span><span>Loss%</span><span>Curat</span><span>Fee</span><span>Net</span><span>Status</span><span>Flag</span>
-            </div>
-            {statements.length === 0 && (
-              <div style={styles.tr}><span style={{ gridColumn: "1 / -1", color: "#94a3b8" }}>Nu ai tranzacții încă.</span></div>
-            )}
-            {statements.map((s) => (
-              <div key={s.id} style={styles.tr}>
-                <span>{new Date(s.time).toLocaleTimeString()}</span>
-                <span>{s.market}</span>
-                <span>{s.method}</span>
-                <span>{(s.lossPct * 100).toFixed(2)}%</span>
-                <span>${fmt(s.grossClean)}</span>
-                <span>${fmt(s.fee)}</span>
-                <span>${fmt(s.net)}</span>
-                <span style={{ color: s.status === "PENDING" ? "#f59e0b" : "#34d399" }}>{s.status}</span>
-                <span style={{ color: s.policeFlag ? "#f87171" : "#94a3b8" }}>{s.policeFlag ? "POLICE" : "-"}</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ marginTop: 6, fontSize: 12, color: "#94a3b8" }}>
-            * Transferurile au flag <b>POLICE</b> (vizibile în extrase). În caz de razie, tranzacția devine <b>PENDING</b> și se deblochează automat după cooldown.
-          </div>
-        </div>
+        <StatementsTable statements={statements} />
       </div>
 
       {/* MODAL payout */}
       {modalOpen && (
-        <div style={styles.modalBackdrop}>
-          <div style={styles.modal}>
-            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Finalizează plata</div>
-            <div style={{ fontSize: 13, color: "#cbd5e1" }}>
-              A fost spălat la <b>{(currentLossRef.current * 100).toFixed(2)}%</b>.
-            </div>
-            {modalPayloadRef.current?.context === "EARLY" && (
-              <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
-                Retragere devreme: <b>curat acum ${fmt(modalPayloadRef.current.cleanGross)}</b>, restul murdar se returnează cu <b>-4% fee</b>.
-              </div>
-            )}
-            {modalPayloadRef.current?.context === "COMPLETE" && (
-              <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
-                Final 100%: curat total <b>${fmt(modalPayloadRef.current.cleanGross)}</b>.
-              </div>
-            )}
-
-            <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-              <button onClick={() => confirmPayout("CASH")} style={{ ...styles.btn, background: "#16a34a" }}>Cash</button>
-              <button onClick={() => confirmPayout("TRANSFER")} style={{ ...styles.btn, background: "#2563eb" }}>
-                Transfer bancă (−4%)
-              </button>
-              <button onClick={() => setModalOpen(false)} style={{ ...styles.btn, background: "#6b7280" }}>Anulează</button>
-            </div>
-
-            <div style={{ marginTop: 10, fontSize: 12, color: "#94a3b8" }}>
-              * Dacă e razie, plata intră în <b>PENDING</b> și se deblochează automat după cooldown (configurat mai sus).
-            </div>
-          </div>
-        </div>
+        <PayoutModal
+          lossPct={currentLossRef.current}
+          context={modalPayloadRef.current?.context || "COMPLETE"}
+          cleanGross={modalPayloadRef.current?.cleanGross || 0}
+          onCancel={() => setModalOpen(false)}
+          onCash={() => confirmPayout("CASH")}
+          onTransfer={() => confirmPayout("TRANSFER")}
+        />
       )}
     </div>
   );
 }
 
-/* --------------------- styles (inline) --------------------- */
+/* =========================  SIMS VIEW  ========================= */
+
+type SimScenarioKey = "CLASIC" | "BURSA" | "CRYPTO";
+type SimResult = {
+  scenario: SimScenarioKey;
+  runs: number;
+  amountPerRun: number;
+  totalDirty: number;
+  totalClean: number;
+  totalLost: number;
+  avgLossPct: number;
+  minLossPct: number;
+  maxLossPct: number;
+};
+
+function SimsView() {
+  const [runsClasic, setRunsClasic] = useState<number>(0);
+  const [runsBursa, setRunsBursa] = useState<number>(0);
+  const [runsCrypto, setRunsCrypto] = useState<number>(0);
+  const [amountPerRun, setAmountPerRun] = useState<number>(1_400_000);
+  const [results, setResults] = useState<SimResult[]>([]);
+
+  const lossRange = (key: SimScenarioKey) => {
+    if (key === "CLASIC") return { min: 0.22, max: 0.29 };
+    if (key === "BURSA")  return { min: 0.29, max: 0.32 };
+    return { min: 0.20, max: 0.40 }; // CRYPTO
+  };
+
+  const runSim = (key: SimScenarioKey, runs: number, amt: number): SimResult | null => {
+    if (runs <= 0) return null;
+    const { min, max } = lossRange(key);
+    let totalClean = 0;
+    let totalDirty = runs * amt;
+    const losses: number[] = [];
+    for (let i = 0; i < runs; i++) {
+      const loss = min + Math.random() * (max - min); // random uniform per run
+      losses.push(loss);
+      const clean = amt * (1 - loss);
+      totalClean += clean;
+    }
+    const totalLost = totalDirty - totalClean;
+    const avgLossPct = losses.reduce((a, b) => a + b, 0) / losses.length;
+    const minLossPct = Math.min(...losses);
+    const maxLossPct = Math.max(...losses);
+    return {
+      scenario: key,
+      runs,
+      amountPerRun: amt,
+      totalDirty,
+      totalClean,
+      totalLost,
+      avgLossPct,
+      minLossPct,
+      maxLossPct,
+    };
+  };
+
+  const simulateAll = () => {
+    const res: SimResult[] = [];
+    const r1 = runSim("CLASIC", runsClasic, amountPerRun);
+    const r2 = runSim("BURSA", runsBursa, amountPerRun);
+    const r3 = runSim("CRYPTO", runsCrypto, amountPerRun);
+    if (r1) res.push(r1);
+    if (r2) res.push(r2);
+    if (r3) res.push(r3);
+    setResults(res);
+  };
+
+  const fmt = (n: number) =>
+    n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+  const grandDirty = results.reduce((s, r) => s + r.totalDirty, 0);
+  const grandClean = results.reduce((s, r) => s + r.totalClean, 0);
+  const grandLost = results.reduce((s, r) => s + r.totalLost, 0);
+  const grandAvgLossPct =
+    results.length
+      ? results.reduce((s, r) => s + r.avgLossPct, 0) / results.length
+      : 0;
+
+  return (
+    <div style={{ width: "100%", maxWidth: 1100 }}>
+      <div style={styles.card}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+          <div style={styles.simGroup}>
+            <div style={styles.simLabel}>Simulări CLASIC (22–29%)</div>
+            <input
+              type="number"
+              min={0}
+              value={runsClasic}
+              onChange={(e) => setRunsClasic(parseInt(e.target.value || "0"))}
+              style={{ ...styles.input, width: 120 }}
+            />
+          </div>
+
+          <div style={styles.simGroup}>
+            <div style={styles.simLabel}>Simulări BURSĂ (29–32%)</div>
+            <input
+              type="number"
+              min={0}
+              value={runsBursa}
+              onChange={(e) => setRunsBursa(parseInt(e.target.value || "0"))}
+              style={{ ...styles.input, width: 120 }}
+            />
+          </div>
+
+          <div style={styles.simGroup}>
+            <div style={styles.simLabel}>Simulări CRYPTO (20–40%)</div>
+            <input
+              type="number"
+              min={0}
+              value={runsCrypto}
+              onChange={(e) => setRunsCrypto(parseInt(e.target.value || "0"))}
+              style={{ ...styles.input, width: 120 }}
+            />
+          </div>
+
+          <div style={styles.simGroup}>
+            <div style={styles.simLabel}>Sumă / simulare (murdar)</div>
+            <input
+              type="number"
+              min={1}
+              value={amountPerRun}
+              onChange={(e) => setAmountPerRun(parseFloat(e.target.value || "0"))}
+              style={{ ...styles.input, width: 180, textAlign: "right" }}
+            />
+          </div>
+
+          <button onClick={simulateAll} style={{ ...styles.btn, background: "#2563eb" }}>
+            Rulează simulările
+          </button>
+        </div>
+
+        {/* Results */}
+        <div style={{ marginTop: 16 }}>
+          <div style={{ fontSize: 14, color: "#cbd5e1", marginBottom: 6 }}>Rezultate pe scenariu</div>
+          <div style={styles.table}>
+            <div style={styles.trHeader}>
+              <span>Scenariu</span>
+              <span>Runde</span>
+              <span>Sumă/run</span>
+              <span>Total murdar</span>
+              <span>Total curat</span>
+              <span>Total pierdut</span>
+              <span>Loss mediu</span>
+              <span>Loss min</span>
+              <span>Loss max</span>
+            </div>
+
+            {results.length === 0 && (
+              <div style={styles.tr}>
+                <span style={{ gridColumn: "1 / -1", color: "#94a3b8" }}>
+                  Nicio simulare încă. Setează numărul de runde și apasă „Rulează simulările”.
+                </span>
+              </div>
+            )}
+
+            {results.map((r) => (
+              <div key={r.scenario} style={styles.tr}>
+                <span>{r.scenario}</span>
+                <span>{r.runs.toLocaleString()}</span>
+                <span>${fmt(r.amountPerRun)}</span>
+                <span>${fmt(r.totalDirty)}</span>
+                <span>${fmt(r.totalClean)}</span>
+                <span>${fmt(r.totalLost)}</span>
+                <span>{(r.avgLossPct * 100).toFixed(2)}%</span>
+                <span>{(r.minLossPct * 100).toFixed(2)}%</span>
+                <span>{(r.maxLossPct * 100).toFixed(2)}%</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Totals */}
+        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+          <div style={styles.kpiBox}>
+            <div style={styles.kpiLabel}>Total murdar simulat</div>
+            <div style={styles.kpiValue}>${fmt(grandDirty)}</div>
+          </div>
+          <div style={styles.kpiBox}>
+            <div style={styles.kpiLabel}>Total curat rezultat</div>
+            <div style={{ ...styles.kpiValue, color: "#34d399" }}>${fmt(grandClean)}</div>
+          </div>
+          <div style={styles.kpiBox}>
+            <div style={styles.kpiLabel}>Total pierdut</div>
+            <div style={{ ...styles.kpiValue, color: "#f87171" }}>${fmt(grandLost)}</div>
+          </div>
+          <div style={styles.kpiBox}>
+            <div style={styles.kpiLabel}>Loss mediu (pe scenarii)</div>
+            <div style={styles.kpiValue}>{(grandAvgLossPct * 100).toFixed(2)}%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================  SUBCOMPONENTS  ========================= */
+
+function TradingChart({
+  candles,
+  progressPct,
+  currentLossPct,
+  market,
+  canvasRef,
+}: {
+  candles: Candle[];
+  progressPct: number;
+  currentLossPct: number;
+  market: Market;
+  canvasRef: React.RefObject<HTMLCanvasElement>;
+}) {
+  // redrawing is handled by parent; just render container
+  return (
+    <div style={styles.chartCard}>
+      <div style={{ fontSize: 13, color: "#cbd5e1", marginBottom: 6 }}>
+        Grafic (candlestick, simulare)
+      </div>
+      <canvas ref={canvasRef} width={800} height={360} style={styles.canvas} />
+      <div style={{ marginTop: 8, fontSize: 12, color: "#94a3b8" }}>
+        Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp;|&nbsp;
+        Loss range {market === "BURSA" ? "29–32%" : "20–40%"} — curent ~ {(currentLossPct * 100).toFixed(2)}%
+      </div>
+    </div>
+  );
+}
+
+function StatementsTable({ statements }: { statements: Statement[] }) {
+  const fmt = (n: number) =>
+    n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+  return (
+    <div style={{ marginTop: 18 }}>
+      <div style={{ fontSize: 14, color: "#cbd5e1", marginBottom: 6 }}>Extrase (tranzacții)</div>
+      <div style={styles.table}>
+        <div style={styles.trHeader}>
+          <span>Data</span><span>Piață</span><span>Metodă</span><span>Loss%</span><span>Curat</span><span>Fee</span><span>Net</span><span>Status</span><span>Flag</span>
+        </div>
+        {statements.length === 0 && (
+          <div style={styles.tr}><span style={{ gridColumn: "1 / -1", color: "#94a3b8" }}>Nu ai tranzacții încă.</span></div>
+        )}
+        {statements.map((s) => (
+          <div key={s.id} style={styles.tr}>
+            <span>{new Date(s.time).toLocaleTimeString()}</span>
+            <span>{s.market}</span>
+            <span>{s.method}</span>
+            <span>{(s.lossPct * 100).toFixed(2)}%</span>
+            <span>${fmt(s.grossClean)}</span>
+            <span>${fmt(s.fee)}</span>
+            <span>${fmt(s.net)}</span>
+            <span style={{ color: s.status === "PENDING" ? "#f59e0b" : "#34d399" }}>{s.status}</span>
+            <span style={{ color: s.policeFlag ? "#f87171" : "#94a3b8" }}>{s.policeFlag ? "POLICE" : "-"}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 12, color: "#94a3b8" }}>
+        * Transferurile au flag <b>POLICE</b> (vizibile în extrase). În caz de razie, tranzacția devine <b>PENDING</b> și se deblochează automat după cooldown.
+      </div>
+    </div>
+  );
+}
+
+function PayoutModal({
+  lossPct,
+  context,
+  cleanGross,
+  onCancel,
+  onCash,
+  onTransfer,
+}: {
+  lossPct: number;
+  context: "COMPLETE" | "EARLY";
+  cleanGross: number;
+  onCancel: () => void;
+  onCash: () => void;
+  onTransfer: () => void;
+}) {
+  const fmt = (n: number) =>
+    n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return (
+    <div style={styles.modalBackdrop}>
+      <div style={styles.modal}>
+        <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Finalizează plata</div>
+        <div style={{ fontSize: 13, color: "#cbd5e1" }}>
+          A fost spălat la <b>{(lossPct * 100).toFixed(2)}%</b>.
+        </div>
+        <div style={{ fontSize: 13, color: "#cbd5e1", marginTop: 4 }}>
+          {context === "EARLY" ? (
+            <>Retragere devreme: <b>curat acum ${fmt(cleanGross)}</b>, restul murdar se returnează cu <b>-4% fee</b>.</>
+          ) : (
+            <>Final 100%: curat total estimat <b>${fmt(cleanGross)}</b>.</>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+          <button onClick={onCash} style={{ ...styles.btn, background: "#16a34a" }}>Cash</button>
+          <button onClick={onTransfer} style={{ ...styles.btn, background: "#2563eb" }}>
+            Transfer bancă (−4%)
+          </button>
+          <button onClick={onCancel} style={{ ...styles.btn, background: "#6b7280" }}>Anulează</button>
+        </div>
+
+        <div style={{ marginTop: 10, fontSize: 12, color: "#94a3b8" }}>
+          * Dacă e razie, plata intră în <b>PENDING</b> și se deblochează automat după cooldown (configurat în tab-ul „Trading”).
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================  STYLES  ========================= */
+
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
@@ -539,7 +853,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 900,
   },
   title: { fontSize: 22, fontWeight: 800, color: "#a7f3d0" },
-  wallet: { display: "flex", gap: 18, fontSize: 14, color: "#cbd5e1" },
+  tabs: { display: "flex", gap: 8 },
+  tabBtn: {
+    color: "white",
+    border: "1px solid #1f2937",
+    padding: "8px 14px",
+    borderRadius: 10,
+    cursor: "pointer",
+    fontWeight: 700,
+  },
+  walletBar: {
+    display: "flex",
+    gap: 18,
+    fontSize: 14,
+    color: "#cbd5e1",
+    marginBottom: 10,
+  },
   card: {
     width: "100%",
     maxWidth: 1100,
@@ -558,7 +887,7 @@ const styles: Record<string, React.CSSProperties> = {
   input: {
     background: "#111827",
     color: "white",
-    border: "1px solid "#374151"",
+    border: "1px solid #374151",
     padding: "8px 10px",
     borderRadius: 8,
     outline: "none",
@@ -623,6 +952,16 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     color: "#e5e7eb",
   },
+  simGroup: { display: "flex", flexDirection: "column", gap: 6 },
+  simLabel: { fontSize: 12, color: "#cbd5e1" },
+  kpiBox: {
+    background: "#0b1220",
+    border: "1px solid #1f2937",
+    borderRadius: 12,
+    padding: 12,
+  },
+  kpiLabel: { fontSize: 12, color: "#94a3b8" },
+  kpiValue: { fontSize: 18, fontWeight: 800, color: "white", marginTop: 4 },
   modalBackdrop: {
     position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)",
     display: "grid", placeItems: "center",
