@@ -64,9 +64,7 @@ export default function Page() {
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const modalPayloadRef = useRef<{
     context: "COMPLETE" | "EARLY";
-    // sume calculate în funcție de context
     cleanGross: number;
-    // doar pt EARLY:
     returnedDirty?: number;
     processed?: number;
   } | null>(null);
@@ -185,7 +183,6 @@ export default function Page() {
       if (frac < 1 && isRunning) {
         rafRef.current = requestAnimationFrame(tick);
       } else {
-        // finalizează cu loss-ul curent → deschide modal payout
         openPayoutModal("COMPLETE");
       }
     };
@@ -218,20 +215,19 @@ export default function Page() {
 
     const loss = currentLossRef.current;
     const gross = payload.cleanGross;
-    const fee = method === "TRANSFER" ? gross * 0.04 : 0; // -4% dacă transfer
+    const fee = method === "TRANSFER" ? gross * 0.04 : 0;
     const net = gross - fee;
 
-    // „ce lipsește” (pierdere) – în funcție de context
+    // „ce lipsește”
     let missing = 0;
     if (payload.context === "COMPLETE") {
-      missing = amount * loss; // pierderea pe întregul batch
+      missing = amount * loss;
     } else {
-      // pierdere pe partea procesată
       const processed = payload.processed || 0;
       missing = processed * loss;
     }
 
-    // finalizează conturile murdare/curate
+    // murdar/curat
     if (payload.context === "COMPLETE") {
       setDirtyMoney((d) => d - amount);
     } else {
@@ -239,8 +235,7 @@ export default function Page() {
       setDirtyMoney((d) => d - amount + returnedDirty);
     }
 
-    // razie?
-    const isRaid = forceRaidNext || Math.random() < 0.15; // 15% random sau forțat
+    const isRaid = forceRaidNext || Math.random() < 0.15;
     setForceRaidNext(false);
 
     const now = Date.now();
@@ -253,8 +248,8 @@ export default function Page() {
       fee,
       net,
       lossPct: loss,
-      status: isRaid ? "PENDING" : "SETTLED",
-      policeFlag: method === "TRANSFER", // transferul e „vizibil”
+      status: (isRaid ? "PENDING" : "SETTLED") as const, // <<< as const
+      policeFlag: method === "TRANSFER",
       releaseAt: isRaid ? now + cooldownSec * 1000 : undefined,
       note:
         payload.context === "EARLY"
@@ -263,22 +258,19 @@ export default function Page() {
     };
 
     if (isRaid) {
-      // nu acredităm încă – intră în pending
       setStatements((s) => [stmt, ...s]);
     } else {
-      // acredităm acum
       if (method === "CASH") setCleanCash((c) => c + net);
       else setBankBalance((b) => b + net);
       setStatements((s) => [stmt, ...s]);
     }
 
-    // închide modal + sesiunea
     setModalOpen(false);
     stopSessionUI();
     alert(
       `A fost spălat la ${(loss * 100).toFixed(2)}%.\n` +
       `Ai primit prin ${method === "CASH" ? "Cash" : "Transfer (-4%)"}: $${fmt(net)}.\n` +
-      `Îți „lipsește” (pierdere): $${fmt(missing)}${isRaid ? `\n⚠️ RAZIE: banii se eliberează după cooldown (${cooldownSec}s).` : ""}`
+      `Îți „lipsește”: $${fmt(missing)}${isRaid ? `\n⚠️ RAZIE: banii se eliberează după cooldown (${cooldownSec}s).` : ""}`
     );
   };
 
@@ -310,7 +302,6 @@ export default function Page() {
 
   const withdrawEarly = () => {
     if (!isRunning) return;
-    // doar deschide modal cu context EARLY; banii se alocă după confirmare metodă
     openPayoutModal("EARLY");
   };
 
@@ -323,17 +314,17 @@ export default function Page() {
     setDirtyMoney((d) => d + depositVal);
   };
 
-  // ----------------- PENDING RELEASE CHECKER (RAID COOL-DOWN) -----------------
+  // ----------------- PENDING RELEASE CHECKER -----------------
   useEffect(() => {
     const timer = setInterval(() => {
-      setStatements((prev) => {
+      setStatements((prev): Statement[] => {
         const now = Date.now();
-        const updated = prev.map((st) => {
+        const updated: Statement[] = prev.map((st) => {
           if (st.status === "PENDING" && st.releaseAt && now >= st.releaseAt) {
             // eliberăm
             if (st.method === "CASH") setCleanCash((c) => c + st.net);
             else setBankBalance((b) => b + st.net);
-            return { ...st, status: "SETTLED" };
+            return { ...st, status: "SETTLED" as const }; // <<< as const
           }
           return st;
         });
@@ -350,9 +341,9 @@ export default function Page() {
   const totalIfWithdrawNow = cleanNow + returnedIfNow;
   const profitOnProcessedNow = cleanNow - processedAmt;
 
+  // ---- UI ----
   return (
     <div style={styles.page}>
-      {/* Header */}
       <div style={styles.header}>
         <div style={styles.brand}>
           <span style={styles.logo}>¥</span>
@@ -365,7 +356,6 @@ export default function Page() {
         </div>
       </div>
 
-      {/* Card */}
       <div style={styles.card}>
         {/* Controls */}
         <div style={styles.controls}>
@@ -433,13 +423,13 @@ export default function Page() {
 
           {/* Stats */}
           <div style={styles.statsCard}>
-            <div style={styles.statRow}><span>Suma procesată</span><b>${fmt(amount * processedFracRef.current)}</b></div>
+            <div style={styles.statRow}><span>Suma procesată</span><b>${fmt(processedAmt)}</b></div>
             <div style={styles.statRow}><span>Curat procesat (acum)</span><b style={{ color: "#34d399" }}>${fmt(cleanNow)}</b></div>
             <div style={styles.statRow}><span>Returnat murdar dacă retragi acum (după fee)</span><b style={{ color: "#f87171" }}>${fmt(returnedIfNow)}</b></div>
             <div style={styles.statRow}><span>Total estimat dacă retragi acum</span><b>${fmt(totalIfWithdrawNow)}</b></div>
             <div style={styles.statRow}><span>Profit pe partea procesată (acum)</span>
-              <b style={{ color: (cleanNow - amount * processedFracRef.current) >= 0 ? "#34d399" : "#f87171" }}>
-                ${fmt(cleanNow - amount * processedFracRef.current)}
+              <b style={{ color: profitOnProcessedNow >= 0 ? "#34d399" : "#f87171" }}>
+                ${fmt(profitOnProcessedNow)}
               </b>
             </div>
           </div>
@@ -453,7 +443,7 @@ export default function Page() {
               <span>Data</span><span>Piață</span><span>Metodă</span><span>Loss%</span><span>Curat</span><span>Fee</span><span>Net</span><span>Status</span><span>Flag</span>
             </div>
             {statements.length === 0 && (
-              <div style={styles.tr}><span col-span={9} style={{ color: "#94a3b8" }}>Nu ai tranzacții încă.</span></div>
+              <div style={styles.tr}><span style={{ gridColumn: "1 / -1", color: "#94a3b8" }}>Nu ai tranzacții încă.</span></div>
             )}
             {statements.map((s) => (
               <div key={s.id} style={styles.tr}>
@@ -568,7 +558,7 @@ const styles: Record<string, React.CSSProperties> = {
   input: {
     background: "#111827",
     color: "white",
-    border: "1px solid #374151",
+    border: "1px solid "#374151"",
     padding: "8px 10px",
     borderRadius: 8,
     outline: "none",
