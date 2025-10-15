@@ -20,8 +20,8 @@ type Tx = {
   ts: number;
   type: TxType;
   market?: Market;
-  amountDirty?: number; // pentru intrări/ieșiri murdar
-  amountClean?: number; // pentru plăți curat
+  amountDirty?: number;
+  amountClean?: number;
   note?: string;
 };
 
@@ -61,10 +61,12 @@ export default function Page() {
   /** --- MODAL (POP-UP) Payout --- */
   const [payoutModal, setPayoutModal] = useState<{
     visible: boolean;
-    mode: "FINAL" | "EARLY"; // FINAL=100% , EARLY=<100%
-    cleanAmount: number; // curatul plătibil Cash/Bank
-    dirtyReturn: number; // doar la EARLY: murdar returnat (după -4% bookie fee)
-  }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0 });
+    mode: "FINAL" | "EARLY";
+    cleanAmount: number;      // curatul plătibil Cash/Bank
+    dirtyReturn: number;      // doar la EARLY: murdar returnat (după -4% bookie fee)
+    feeTransfer: number;      // 4% din cleanAmount
+    feeDirtyReturn?: number;  // 4% din partea neprocesată (la EARLY)
+  }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
 
   /** --- UTILS --- */
   const fmt = (n: number) =>
@@ -194,7 +196,7 @@ export default function Page() {
       if (frac < 1 && isRunning) {
         rafRef.current = requestAnimationFrame(tick);
       } else {
-        // complet 100%
+        // complet 100% -> deschide POP-UP final
         openPayoutModalFinal();
       }
     };
@@ -235,32 +237,39 @@ export default function Page() {
   };
 
   const openPayoutModalEarly = () => {
-    // <100%: partea procesată -> curat (plătibil Cash/Bank -4%), partea neprocesată -> murdar -4% bookie fee
+    // <100%: partea procesată -> curat, partea neprocesată -> murdar -4% fee
     const frac = processedFracRef.current;
     const loss = currentLossRef.current;
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
-    const dirtyReturned = unprocessed * 0.96; // -4%
+    const dirtyReturn = unprocessed * 0.96;      // după -4%
+    const feeDirtyReturn = unprocessed * 0.04;   // cât pierzi aici
+    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi transfer
 
     setPayoutModal({
       visible: true,
       mode: "EARLY",
       cleanAmount: cleanProcessed,
-      dirtyReturn: dirtyReturned,
+      dirtyReturn,
+      feeDirtyReturn,
+      feeTransfer,
     });
   };
 
   const openPayoutModalFinal = () => {
-    // 100%: întreaga sumă -> curat
+    // 100%: totul curat
     const finalLoss = currentLossRef.current;
     const cleanFinal = amount * (1 - finalLoss);
+    const feeTransfer = cleanFinal * 0.04;
 
     setPayoutModal({
       visible: true,
       mode: "FINAL",
       cleanAmount: cleanFinal,
       dirtyReturn: 0,
+      feeTransfer,
+      feeDirtyReturn: 0,
     });
   };
 
@@ -268,7 +277,7 @@ export default function Page() {
     if (!isRunning) return;
     setIsRunning(false);
     setProgressPct(processedFracRef.current * 100);
-    openPayoutModalEarly(); // va face efectiv plata când selectezi Cash/Bank
+    openPayoutModalEarly(); // alegi Cash / Bank în pop-up
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
@@ -284,7 +293,7 @@ export default function Page() {
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
 
     if (mode === "FINAL") {
-      // plătește toți banii curat în wallet; scade din murdar
+      // toți banii curat → wallet clean; scade din murdar
       setDirtyMoney((d) => d - amount);
       setCleanMoney((c) => c + cleanAmount);
       pushTx({
@@ -294,10 +303,10 @@ export default function Page() {
         market,
         amountDirty: amount,
         amountClean: cleanAmount,
-        note: `Finalizat 100% — CASH.`,
+        note: `Final 100% — CASH.`,
       });
     } else {
-      // EARLY: curatul procesat -> cash, murdarul neprocesat -> murdar -4% fee
+      // EARLY: curat procesat → wallet clean; murdar neprocesat → murdar -4%
       setCleanMoney((c) => c + cleanAmount);
       setDirtyMoney((d) => d - amount + dirtyReturn);
       pushTx({
@@ -306,7 +315,7 @@ export default function Page() {
         type: "CASH_OUT",
         market,
         amountClean: cleanAmount,
-        note: `Early CASH. Curat ${fmt(cleanAmount)}.`,
+        note: `Early CASH — curat ${fmt(cleanAmount)}.`,
       });
       pushTx({
         id: uuidv4(),
@@ -314,20 +323,19 @@ export default function Page() {
         type: "DIRTY_RETURN",
         market,
         amountDirty: dirtyReturn,
-        note: `Returnat murdar (−4% fee) ${fmt(dirtyReturn)}.`,
+        note: `Early return murdar — pierdere fee 4%: $${fmt((amount - amount * (processedFracRef.current)) * 0.04)}.`,
       });
     }
 
-    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0 });
+    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
   };
 
   const handlePayoutBank = () => {
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
-    const fee = cleanAmount * 0.04;
-    const net = cleanAmount - fee;
+    const feeTransfer = cleanAmount * 0.04;
+    const net = cleanAmount - feeTransfer;
 
     if (mode === "FINAL") {
-      // final: scade din murdar, adaugă la bank (net)
       setDirtyMoney((d) => d - amount);
       setBankBalance((b) => b + net);
       pushTx({
@@ -336,10 +344,11 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Final 100% → Transfer Bancar (−4%): ${fmt(net)}.`,
+        note: `Final 100% → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
     } else {
       // EARLY: curat procesat -> bank net; murdar neprocesat -> murdar -4%
+      const feeDirtyReturn = (amount - amount * processedFracRef.current) * 0.04;
       setBankBalance((b) => b + net);
       setDirtyMoney((d) => d - amount + dirtyReturn);
       pushTx({
@@ -348,7 +357,7 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Early → Transfer Bancar (−4%): ${fmt(net)}.`,
+        note: `Early → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
       pushTx({
         id: uuidv4(),
@@ -356,11 +365,11 @@ export default function Page() {
         type: "DIRTY_RETURN",
         market,
         amountDirty: dirtyReturn,
-        note: `Returnat murdar (−4% fee) ${fmt(dirtyReturn)}.`,
+        note: `Early return murdar — pierdere fee 4%: $${fmt(feeDirtyReturn)}.`,
       });
     }
 
-    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0 });
+    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
   };
 
   const resetSession = () => {
@@ -377,23 +386,42 @@ export default function Page() {
   const [simMarket, setSimMarket] = useState<Market>("BURSA");
   const [simAmount, setSimAmount] = useState<number>(100_000);
   const [simRuns, setSimRuns] = useState<number>(50);
-  const [simResults, setSimResults] = useState<number[]>([]);
-  const [simStats, setSimStats] = useState<{ total: number; avg: number; min: number; max: number } | null>(null);
+
+  type SimRow = { clean: number; lossPct: number };
+  const [simResults, setSimResults] = useState<SimRow[]>([]);
+  const [simStats, setSimStats] = useState<{
+    total: number;
+    avg: number;
+    min: number;
+    max: number;
+    avgLossPct: number;
+    minLossPct: number;
+    maxLossPct: number;
+  } | null>(null);
 
   const runSimulation = () => {
     const { min, max } = lossRange(simMarket);
-    const results: number[] = [];
+    const rows: SimRow[] = [];
     for (let i = 0; i < simRuns; i++) {
       const loss = min + Math.random() * (max - min);
       const clean = simAmount * (1 - loss);
-      results.push(clean);
+      rows.push({ clean, lossPct: loss * 100 });
     }
-    const total = results.reduce((a, b) => a + b, 0);
-    const avg = total / results.length;
-    const minVal = Math.min(...results);
-    const maxVal = Math.max(...results);
-    setSimResults(results.slice(0, 100)); // afișăm primele 100 ca listă
-    setSimStats({ total, avg, min: minVal, max: maxVal });
+
+    // sort DESC by clean
+    rows.sort((a, b) => b.clean - a.clean);
+
+    // stats
+    const total = rows.reduce((acc, r) => acc + r.clean, 0);
+    const avg = total / rows.length;
+    const minVal = Math.min(...rows.map((r) => r.clean));
+    const maxVal = Math.max(...rows.map((r) => r.clean));
+    const avgLossPct = rows.reduce((acc, r) => acc + r.lossPct, 0) / rows.length;
+    const minLossPct = Math.min(...rows.map((r) => r.lossPct));
+    const maxLossPct = Math.max(...rows.map((r) => r.lossPct));
+
+    setSimResults(rows.slice(0, 200)); // afișăm primele 200
+    setSimStats({ total, avg, min: minVal, max: maxVal, avgLossPct, minLossPct, maxLossPct });
   };
 
   /** --- CLEANUP RAF --- */
@@ -548,15 +576,25 @@ export default function Page() {
               <div>Medie/simulare: <b>${fmt(simStats.avg)}</b></div>
               <div>Min: <b>${fmt(simStats.min)}</b></div>
               <div>Max: <b>${fmt(simStats.max)}</b></div>
+              <div>| Pierdere medie: <b>{simStats.avgLossPct.toFixed(2)}%</b></div>
+              <div>Min pierdere: <b>{simStats.minLossPct.toFixed(2)}%</b></div>
+              <div>Max pierdere: <b>{simStats.maxLossPct.toFixed(2)}%</b></div>
             </div>
           )}
 
           {simResults.length > 0 && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>Primele rezultate</div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px,1fr))", gap: 8 }}>
-                {simResults.map((v, i) => (
-                  <div key={i} style={styles.simCell}>#{i + 1}: ${fmt(v)}</div>
+              <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
+                Rezultate (descrescător după curat)
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px,1fr))", gap: 8 }}>
+                {simResults.map((r, i) => (
+                  <div key={i} style={styles.simCell}>
+                    #{i + 1}: ${fmt(r.clean)} <br />
+                    <span style={{ color: "#94a3b8", fontSize: 12 }}>
+                      pierdere: {r.lossPct.toFixed(2)}%
+                    </span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -564,33 +602,64 @@ export default function Page() {
         </main>
       )}
 
-      {/* POP-UP payout */}
+      {/* POP-UP payout: arată pierderile exacte */}
       {payoutModal.visible && (
         <div style={styles.modalBackdrop}>
           <div style={styles.modalCard}>
             <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
               {payoutModal.mode === "FINAL" ? "Ai terminat spălarea" : "Ai întrerupt spălatul"}
             </div>
-            <div style={{ color: "#cbd5e1", fontSize: 14, marginBottom: 12 }}>
-              {payoutModal.mode === "FINAL"
-                ? `Curat disponibil: $${fmt(payoutModal.cleanAmount)}`
-                : <>
-                    Curat procesat: <b>${fmt(payoutModal.cleanAmount)}</b><br />
-                    Returnat murdar (după -4%): <b>${fmt(payoutModal.dirtyReturn)}</b>
-                  </>
-              }
-            </div>
 
-            <div style={{ fontSize: 14, color: "#94a3b8", marginBottom: 12 }}>
+            {payoutModal.mode === "FINAL" ? (
+              <>
+                <div style={styles.modalLine}>
+                  Curat disponibil: <b>${fmt(payoutModal.cleanAmount)}</b>
+                </div>
+                <div style={{ ...styles.modalBox }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Dacă alegi Transfer Bancar:</div>
+                  <div className="x">
+                    Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b>
+                  </div>
+                  <div>
+                    Vei primi în bancă: <b style={{ color: "#34d399" }}>
+                      ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
+                    </b>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={styles.modalLine}>
+                  Curat procesat: <b>${fmt(payoutModal.cleanAmount)}</b>
+                </div>
+                <div style={styles.modalLine}>
+                  Return murdar (după -4%): <b>${fmt(payoutModal.dirtyReturn)}</b>
+                </div>
+                <div style={{ ...styles.modalBox, marginTop: 8 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Pierderi asociate:</div>
+                  <div>Taxă early pe murdar neprocesat (4%): <b style={{ color: "#f87171" }}>
+                    ${fmt(payoutModal.feeDirtyReturn || 0)}
+                  </b></div>
+                  <div>Taxă transfer (4%, dacă alegi Bancă): <b style={{ color: "#f87171" }}>
+                    ${fmt(payoutModal.feeTransfer)}
+                  </b></div>
+                </div>
+              </>
+            )}
+
+            <div style={{ fontSize: 14, color: "#94a3b8", margin: "12px 0 8px" }}>
               Dorești plata:
             </div>
 
-            <div style={{ display: "flex", gap: 10 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
               <button onClick={handlePayoutCash} style={{ ...styles.btn, background: "#16a34a" }}>Cash</button>
               <button onClick={handlePayoutBank} style={{ ...styles.btn, background: "#0ea5a4" }}>
                 Transfer Bancar (−4%)
               </button>
-              <button onClick={() => setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0 })} style={{ ...styles.btn, background: "#374151" }}>
+              <button
+                onClick={() => setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 })}
+                style={{ ...styles.btn, background: "#374151" }}
+              >
                 Anulează
               </button>
             </div>
@@ -788,6 +857,7 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#cbd5e1",
     marginTop: 12,
     fontSize: 14,
+    flexWrap: "wrap",
   },
   simCell: {
     background: "#0a1631",
@@ -806,10 +876,21 @@ const styles: Record<string, React.CSSProperties> = {
     zIndex: 50,
   },
   modalCard: {
-    width: 440,
+    width: 460,
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.08)",
     borderRadius: 12,
     padding: 16,
+  },
+  modalLine: {
+    color: "#cbd5e1",
+    marginBottom: 6,
+  },
+  modalBox: {
+    background: "#0a1631",
+    border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 8,
+    padding: 10,
+    color: "#cbd5e1",
   },
 };
