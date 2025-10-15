@@ -64,10 +64,10 @@ export default function Page() {
   const [payoutModal, setPayoutModal] = useState<{
     visible: boolean;
     mode: "FINAL" | "EARLY";
-    cleanAmount: number;      // curatul plătibil Cash/Bank
-    dirtyReturn: number;      // doar la EARLY: murdar returnat (după -4% bookie fee)
-    feeTransfer: number;      // 4% din cleanAmount
-    feeDirtyReturn?: number;  // 4% din partea neprocesată (la EARLY)
+    cleanAmount: number;
+    dirtyReturn: number;
+    feeTransfer: number;
+    feeDirtyReturn?: number;
   }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
 
   // PREVINE MULTI-CLICK în pop-up
@@ -170,7 +170,6 @@ export default function Page() {
     if (!isRunning) return;
 
     const totalMs = daySeconds * 1000;
-    // dacă reluăm, processedFracRef este păstrat — recalculăm t0 astfel încât să continue fluid
     baseStartMsRef.current = performance.now() - processedFracRef.current * totalMs;
 
     const { min, max } = lossRange(market);
@@ -187,7 +186,7 @@ export default function Page() {
       processedFracRef.current = frac;
       setProgressPct(frac * 100);
 
-      // random walk bounded pentru loss
+      // random walk bounded
       let lv = lossValRef.current + (Math.random() - 0.5) * 2 * stepStrength;
       if (lv < min) lv = min + (min - lv) * 0.25;
       if (lv > max) lv = max - (lv - max) * 0.25;
@@ -195,7 +194,6 @@ export default function Page() {
       lossValRef.current = lv;
       currentLossRef.current = lv;
 
-      // candles din când în când
       if (!candles.length || Math.random() < 0.7) {
         setCandles((prev) => [...prev, nextCandle(prev[prev.length - 1] || null, market)].slice(-160));
       }
@@ -248,9 +246,9 @@ export default function Page() {
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
-    const dirtyReturn = unprocessed * 0.96;      // după -4%
-    const feeDirtyReturn = unprocessed * 0.04;   // pierderea
-    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi bancă
+    const dirtyReturn = unprocessed * 0.96;
+    const feeDirtyReturn = unprocessed * 0.04;
+    const feeTransfer = cleanProcessed * 0.04;
 
     setPayoutModal({
       visible: true,
@@ -281,9 +279,9 @@ export default function Page() {
 
   const withdrawEarly = () => {
     if (!isRunning) return;
-    setIsRunning(false); // întrerupem
+    setIsRunning(false);
     setProgressPct(processedFracRef.current * 100);
-    openPayoutModalEarly(); // alegi Cash / Bank / Anulează(=resume)
+    openPayoutModalEarly();
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
@@ -294,9 +292,8 @@ export default function Page() {
     });
   };
 
-  /** PAYOUT HANDLERS (Cash / Bank / Cancel) */
+  /** PAYOUT HANDLERS */
   const finishAndClose = () => {
-    // închidem modalul imediat ca să nu pară „înghețat”
     setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
     setModalBusy(false);
   };
@@ -461,6 +458,7 @@ export default function Page() {
   /** RENDER */
   return (
     <div style={styles.page}>
+      {/* Header minimalist (fără subtitluri urâte) */}
       <header style={styles.header}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={styles.logo}>¥</div>
@@ -623,7 +621,7 @@ export default function Page() {
         </main>
       )}
 
-      {/* POP-UP payout (anti-multi-click, se închide corect) */}
+      {/* POP-UP payout */}
       {payoutModal.visible && (
         <div style={styles.modalBackdrop}>
           <div style={styles.modalCard}>
@@ -675,13 +673,23 @@ export default function Page() {
               <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }}>
                 Transfer Bancar (−4%)
               </button>
-              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
+              <button onClick={() => {
+                const wasEarly = payoutModal.mode === "EARLY";
+                setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+                setModalBusy(false);
+                if (wasEarly) setIsRunning(true);
+              }} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
                 Anulează
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* FOOTER — mesaj cerut */}
+      <footer style={styles.footer}>
+        Made by <b>Stifyy</b> in colaboration with <b>Mr Yobeu</b>.
+      </footer>
     </div>
   );
 }
@@ -740,7 +748,7 @@ const styles: Record<string, React.CSSProperties> = {
     minHeight: "100vh",
     background: "#020617",
     color: "white",
-    padding: 12, // mai mic, fără bandă sus
+    padding: 12,
     fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
     display: "flex",
     flexDirection: "column",
@@ -908,5 +916,13 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     padding: 10,
     color: "#cbd5e1",
+  },
+  footer: {
+    width: "100%",
+    maxWidth: 1200,
+    color: "#8aa0b6",
+    fontSize: 12,
+    textAlign: "center",
+    padding: "10px 0 14px",
   },
 };
