@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 
 /** Types */
 type Market = "BURSA" | "CRYPTO";
-type Tab = "TRADING" | "SIMULARE";
+type Tab = "TRADING" | "SIMULARE" | "SETTINGS";
 
 type TxType =
   | "PROCESS_START"
@@ -25,11 +25,44 @@ type Tx = {
   note?: string;
 };
 
+type Settings = {
+  lossBursaPct: number;   // 0-100
+  lossCryptoPct: number;  // 0-100
+};
+
+const SETTINGS_KEY = "stifyy_settings_v1";
+
+/** Helpers */
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+const loadSettings = (): Settings => {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Settings;
+      return {
+        lossBursaPct: clamp(Number(v.lossBursaPct ?? 30), 0, 100),
+        lossCryptoPct: clamp(Number(v.lossCryptoPct ?? 30), 0, 100),
+      };
+    }
+  } catch {}
+  // default
+  return { lossBursaPct: 30, lossCryptoPct: 30 };
+};
+const saveSettings = (s: Settings) => {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+};
+
 export default function Page() {
   /** WALLET */
   const [dirtyMoney, setDirtyMoney] = useState<number>(10_000_000);
   const [cleanMoney, setCleanMoney] = useState<number>(0);
   const [bankBalance, setBankBalance] = useState<number>(0);
+
+  /** SETTINGS (FIXED PCTS) */
+  const [settings, setSettings] = useState<Settings>({ lossBursaPct: 30, lossCryptoPct: 30 });
+  useEffect(() => {
+    setSettings(loadSettings());
+  }, []);
 
   /** UI */
   const [tab, setTab] = useState<Tab>("TRADING");
@@ -42,9 +75,8 @@ export default function Page() {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [hash, setHash] = useState<string>("");
 
-  // loss random bounded
-  const lossValRef = useRef<number>(0);
-  const currentLossRef = useRef<number>(0);
+  // fixed loss (ca fracție 0..1) — rămâne constant pe toată sesiunea
+  const lossFixedRef = useRef<number>(0);
   const processedFracRef = useRef<number>(0);
 
   // timer (resume corect)
@@ -77,8 +109,8 @@ export default function Page() {
   const fmt = (n: number) =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n.toFixed(2);
 
-  const lossRange = (m: Market) => (m === "BURSA" ? { min: 0.29, max: 0.32 } : { min: 0.20, max: 0.40 });
-  const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+  const fixedLossFor = (m: Market) =>
+    clamp((m === "BURSA" ? settings.lossBursaPct : settings.lossCryptoPct) / 100, 0, 1);
 
   /** CANDLE GENERATOR */
   const nextCandle = (prev: any, marketSel: Market) => {
@@ -165,18 +197,12 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, progressPct, market]);
 
-  /** LOOP: progres + loss RANDOM bounded */
+  /** LOOP: doar progres (loss rămâne FIX) */
   useEffect(() => {
     if (!isRunning) return;
 
     const totalMs = daySeconds * 1000;
     baseStartMsRef.current = performance.now() - processedFracRef.current * totalMs;
-
-    const { min, max } = lossRange(market);
-    if (!lossValRef.current) lossValRef.current = min + Math.random() * (max - min);
-    currentLossRef.current = lossValRef.current;
-
-    const stepStrength = market === "BURSA" ? (max - min) * 0.06 : (max - min) * 0.14;
 
     const tick = () => {
       const now = performance.now();
@@ -186,14 +212,7 @@ export default function Page() {
       processedFracRef.current = frac;
       setProgressPct(frac * 100);
 
-      // random walk bounded
-      let lv = lossValRef.current + (Math.random() - 0.5) * 2 * stepStrength;
-      if (lv < min) lv = min + (min - lv) * 0.25;
-      if (lv > max) lv = max - (lv - max) * 0.25;
-      lv = clamp(lv, min, max);
-      lossValRef.current = lv;
-      currentLossRef.current = lv;
-
+      // candles „însuflețite”
       if (!candles.length || Math.random() < 0.7) {
         setCandles((prev) => [...prev, nextCandle(prev[prev.length - 1] || null, market)].slice(-160));
       }
@@ -221,14 +240,12 @@ export default function Page() {
     // REȚINEM BANII LA START (escrow)
     setDirtyMoney((d) => d - amount);
 
+    // setează loss FIX din settings (se aplică pentru toată sesiunea curentă)
+    lossFixedRef.current = fixedLossFor(market);
+
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
     processedFracRef.current = 0;
-
-    const { min, max } = lossRange(market);
-    const initLoss = min + Math.random() * (max - min);
-    lossValRef.current = initLoss;
-    currentLossRef.current = initLoss;
 
     setProgressPct(0);
     setIsRunning(true);
@@ -239,13 +256,13 @@ export default function Page() {
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Pierdere fixă: ${(lossFixedRef.current * 100).toFixed(2)}%.`,
     });
   };
 
   const openPayoutModalEarly = () => {
     const frac = processedFracRef.current;
-    const loss = currentLossRef.current;
+    const loss = lossFixedRef.current;
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
@@ -265,7 +282,7 @@ export default function Page() {
   };
 
   const openPayoutModalFinal = () => {
-    const finalLoss = currentLossRef.current;
+    const finalLoss = lossFixedRef.current;
     const cleanFinal = amount * (1 - finalLoss);
     const feeTransfer = cleanFinal * 0.04;
 
@@ -403,12 +420,11 @@ export default function Page() {
     setProgressPct(0);
     setCandles([]);
     processedFracRef.current = 0;
-    currentLossRef.current = 0;
-    lossValRef.current = 0;
+    lossFixedRef.current = 0;
     setHash("");
   };
 
-  /** SIMULARE TAB */
+  /** SIMULARE TAB (acum folosește PIERDERI FIXE) */
   const [simMarket, setSimMarket] = useState<Market>("CRYPTO");
   const [simAmount, setSimAmount] = useState<number>(1_000_000);
   const [simRuns, setSimRuns] = useState<number>(50);
@@ -427,44 +443,33 @@ export default function Page() {
   } | null>(null);
 
   const runSimulation = () => {
-    // cap la 100001
     const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
-    const { min, max } = lossRange(simMarket);
+    const loss = fixedLossFor(simMarket); // FIXED
     const rows: SimRow[] = new Array(runs);
 
     for (let i = 0; i < runs; i++) {
-      const loss = min + Math.random() * (max - min);
       const clean = simAmount * (1 - loss);
       rows[i] = { clean, lossPct: loss * 100 };
     }
 
-    // sort DESC by clean
+    // sort DESC by clean (identice oricum)
     rows.sort((a, b) => b.clean - a.clean);
 
     // stats
-    let total = 0, totalLoss = 0;
-    let minVal = rows[0].clean, maxVal = rows[0].clean;
-    let minLoss = rows[0].lossPct, maxLoss = rows[0].lossPct;
+    const total = rows.reduce((acc, r) => acc + r.clean, 0);
+    const minVal = rows[rows.length - 1].clean;
+    const maxVal = rows[0].clean;
+    const avgVal = total / rows.length;
 
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      total += r.clean;
-      totalLoss += r.lossPct;
-      if (r.clean < minVal) minVal = r.clean;
-      if (r.clean > maxVal) maxVal = r.clean;
-      if (r.lossPct < minLoss) minLoss = r.lossPct;
-      if (r.lossPct > maxLoss) maxLoss = r.lossPct;
-    }
-
-    setSimResults(rows); // posibil foarte mare – conform cerinței
+    setSimResults(rows);
     setSimStats({
       total,
-      avg: total / rows.length,
+      avg: avgVal,
       min: minVal,
       max: maxVal,
-      avgLossPct: totalLoss / rows.length,
-      minLossPct: minLoss,
-      maxLossPct: maxLoss,
+      avgLossPct: loss * 100,
+      minLossPct: loss * 100,
+      maxLossPct: loss * 100,
       count: rows.length,
     });
   };
@@ -479,7 +484,7 @@ export default function Page() {
   /** RENDER */
   return (
     <div style={styles.page}>
-      {/* Header minimal (fără text suplimentar) */}
+      {/* Header minimal */}
       <header style={styles.header}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={styles.logo}>¥</div>
@@ -501,6 +506,9 @@ export default function Page() {
         <button onClick={() => setTab("SIMULARE")} style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}>
           Simulare
         </button>
+        <button onClick={() => setTab("SETTINGS")} style={{ ...styles.tabBtn, ...(tab === "SETTINGS" ? styles.tabActive : {}) }}>
+          Settings
+        </button>
       </div>
 
       {tab === "TRADING" ? (
@@ -509,8 +517,8 @@ export default function Page() {
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={market} onChange={(e) => setMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (loss 20–40%)</option>
-                <option value="BURSA">BURSĂ (loss 29–32%)</option>
+                <option value="CRYPTO">CRYPTO (pierdere fixă: {settings.lossCryptoPct}%)</option>
+                <option value="BURSA">BURSĂ (pierdere fixă: {settings.lossBursaPct}%)</option>
               </select>
             </label>
 
@@ -553,14 +561,14 @@ export default function Page() {
               <canvas ref={canvasRef} width={900} height={380} style={{ width: "100%", height: 380, borderRadius: 8 }} />
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
-                Loss curent: <b style={{ color: "#34d399" }}>{(currentLossRef.current * 100).toFixed(2)}%</b>
+                Pierdere fixă: <b style={{ color: "#34d399" }}>{(lossFixedRef.current * 100 || fixedLossFor(market) * 100).toFixed(2)}%</b>
               </div>
             </div>
 
             <SessionPanel
               amount={amount}
               processedFrac={processedFracRef.current}
-              currentLoss={currentLossRef.current}
+              currentLoss={lossFixedRef.current || fixedLossFor(market)}
               fmt={fmt}
             />
           </div>
@@ -592,13 +600,13 @@ export default function Page() {
             </div>
           </div>
         </main>
-      ) : (
+      ) : tab === "SIMULARE" ? (
         <main style={styles.card}>
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (20–40%)</option>
-                <option value="BURSA">BURSĂ (29–32%)</option>
+                <option value="CRYPTO">CRYPTO (pierdere fixă: {settings.lossCryptoPct}%)</option>
+                <option value="BURSA">BURSĂ (pierdere fixă: {settings.lossBursaPct}%)</option>
               </select>
             </label>
             <label style={styles.label}>Suma per simulare
@@ -616,9 +624,7 @@ export default function Page() {
               <div>Medie/simulare: <b>${fmt(simStats.avg)}</b></div>
               <div>Min: <b>${fmt(simStats.min)}</b></div>
               <div>Max: <b>${fmt(simStats.max)}</b></div>
-              <div>| Pierdere medie: <b>{simStats.avgLossPct.toFixed(2)}%</b></div>
-              <div>Min pierdere: <b>{simStats.minLossPct.toFixed(2)}%</b></div>
-              <div>Max pierdere: <b>{simStats.maxLossPct.toFixed(2)}%</b></div>
+              <div>| Pierdere fixă: <b>{simStats.avgLossPct.toFixed(2)}%</b></div>
               <div>| Rulari: <b>{simStats.count.toLocaleString()}</b></div>
             </div>
           )}
@@ -650,6 +656,55 @@ export default function Page() {
               </div>
             </div>
           )}
+        </main>
+      ) : (
+        /* SETTINGS */
+        <main style={styles.card}>
+          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje Spălare (FIXE)</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+            <div style={styles.settingsBox}>
+              <div style={styles.settingsLabel}>BURSĂ — pierdere fixă (%)</div>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={settings.lossBursaPct}
+                onChange={(e) => setSettings((s) => ({ ...s, lossBursaPct: clamp(Number(e.target.value), 0, 100) }))}
+                style={{ ...styles.input, width: "100%" }}
+              />
+              <div style={styles.hint}>Se aplică la următoarea sesiune de Trading.</div>
+            </div>
+            <div style={styles.settingsBox}>
+              <div style={styles.settingsLabel}>CRYPTO — pierdere fixă (%)</div>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={settings.lossCryptoPct}
+                onChange={(e) => setSettings((s) => ({ ...s, lossCryptoPct: clamp(Number(e.target.value), 0, 100) }))}
+                style={{ ...styles.input, width: "100%" }}
+              />
+              <div style={styles.hint}>Se aplică la următoarea sesiune de Trading.</div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button
+              onClick={() => { saveSettings(settings); alert("Setări salvate ✅"); }}
+              style={{ ...styles.btn, background: "#0ea5a4" }}
+            >
+              Salvează
+            </button>
+            <button
+              onClick={() => { const def = { lossBursaPct: 30, lossCryptoPct: 30 }; setSettings(def); saveSettings(def); }}
+              style={{ ...styles.btn, background: "#374151" }}
+            >
+              Reset la implicit
+            </button>
+          </div>
+          <div style={{ marginTop: 10, color: "#94a3b8", fontSize: 12 }}>
+            Sfătuit: Bursă 29–32%, Crypto 20–40% în RP — aici însă sunt <b>FIXE</b>, fără variații.
+          </div>
         </main>
       )}
 
@@ -754,7 +809,7 @@ function SessionPanel({
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
       <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Loss curent: <b style={{ color: "#34d399" }}>{(currentLoss * 100).toFixed(2)}%</b>
+        Pierdere fixă: <b style={{ color: "#34d399" }}>{(currentLoss * 100).toFixed(2)}%</b>
       </div>
     </div>
   );
@@ -913,6 +968,22 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 12,
     fontSize: 14,
     flexWrap: "wrap",
+  },
+  settingsBox: {
+    background: "#0a1631",
+    border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 8,
+    padding: 10,
+  },
+  settingsLabel: {
+    color: "#cbd5e1",
+    marginBottom: 6,
+    fontSize: 13,
+  },
+  hint: {
+    color: "#94a3b8",
+    fontSize: 12,
+    marginTop: 6,
   },
   modalBackdrop: {
     position: "fixed",
