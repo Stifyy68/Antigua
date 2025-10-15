@@ -85,7 +85,7 @@ export default function Page() {
     const base = prev ? prev.close : 80;
     const vol = marketSel === "BURSA" ? 0.6 : 1.6;
     const delta = (Math.random() - 0.5) * 2 * vol;
-    thead; const open = base;
+    const open = base;
     const close = clamp(open + delta, 60, 100);
     const wick = Math.abs(delta) + Math.random() * (vol * 0.6);
     const high = clamp(Math.max(open, close) + Math.random() * wick, 60, 100);
@@ -456,7 +456,7 @@ export default function Page() {
       if (r.lossPct > maxLoss) maxLoss = r.lossPct;
     }
 
-    setSimResults(rows); // ATENȚIE: poate fi mare, dar asta ai cerut
+    setSimResults(rows); // posibil foarte mare – conform cerinței
     setSimStats({
       total,
       avg: total / rows.length,
@@ -628,7 +628,6 @@ export default function Page() {
               <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
                 Rezultate (descrescător după curat)
               </div>
-              {/* listă simplă (mai ușoară decât grid de carduri) */}
               <div style={{ maxHeight: 480, overflow: "auto", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8 }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
@@ -722,6 +721,7 @@ export default function Page() {
   );
 }
 
+/** Session side panel */
 function SessionPanel({
   amount,
   processedFrac,
