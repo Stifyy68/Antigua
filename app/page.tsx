@@ -25,31 +25,49 @@ type Tx = {
   note?: string;
 };
 
+/** —— SETTINGS schimbat la intervale întregi —— */
 type Settings = {
-  lossBursaPct: number;   // 0-100
-  lossCryptoPct: number;  // 0-100
+  bursaMin: number;   // %
+  bursaMax: number;   // %
+  cryptoMin: number;  // %
+  cryptoMax: number;  // %
 };
 
-const SETTINGS_KEY = "stifyy_settings_v1";
+const SETTINGS_KEY = "stifyy_settings_range_v2";
 
 /** Helpers */
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+const randInt = (min: number, max: number) =>
+  Math.floor(Math.random() * (max - min + 1)) + min;
+
 const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
-      const v = JSON.parse(raw) as Settings;
-      return {
-        lossBursaPct: clamp(Number(v.lossBursaPct ?? 30), 0, 100),
-        lossCryptoPct: clamp(Number(v.lossCryptoPct ?? 30), 0, 100),
+      const v = JSON.parse(raw) as Partial<Settings>;
+      const s: Settings = {
+        bursaMin: clamp(Math.round(v.bursaMin ?? 29), 0, 100),
+        bursaMax: clamp(Math.round(v.bursaMax ?? 32), 0, 100),
+        cryptoMin: clamp(Math.round(v.cryptoMin ?? 20), 0, 100),
+        cryptoMax: clamp(Math.round(v.cryptoMax ?? 40), 0, 100),
       };
+      if (s.bursaMin > s.bursaMax) [s.bursaMin, s.bursaMax] = [s.bursaMax, s.bursaMin];
+      if (s.cryptoMin > s.cryptoMax) [s.cryptoMin, s.cryptoMax] = [s.cryptoMax, s.cryptoMin];
+      return s;
     }
   } catch {}
-  // default
-  return { lossBursaPct: 30, lossCryptoPct: 30 };
+  // implicit
+  return { bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 };
 };
 const saveSettings = (s: Settings) => {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  const norm = { ...s };
+  norm.bursaMin = clamp(Math.round(norm.bursaMin), 0, 100);
+  norm.bursaMax = clamp(Math.round(norm.bursaMax), 0, 100);
+  norm.cryptoMin = clamp(Math.round(norm.cryptoMin), 0, 100);
+  norm.cryptoMax = clamp(Math.round(norm.cryptoMax), 0, 100);
+  if (norm.bursaMin > norm.bursaMax) [norm.bursaMin, norm.bursaMax] = [norm.bursaMax, norm.bursaMin];
+  if (norm.cryptoMin > norm.cryptoMax) [norm.cryptoMin, norm.cryptoMax] = [norm.cryptoMax, norm.cryptoMin];
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(norm));
 };
 
 export default function Page() {
@@ -58,8 +76,8 @@ export default function Page() {
   const [cleanMoney, setCleanMoney] = useState<number>(0);
   const [bankBalance, setBankBalance] = useState<number>(0);
 
-  /** SETTINGS (FIXED PCTS) */
-  const [settings, setSettings] = useState<Settings>({ lossBursaPct: 30, lossCryptoPct: 30 });
+  /** SETTINGS (intervale întregi) */
+  const [settings, setSettings] = useState<Settings>({ bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 });
   useEffect(() => {
     setSettings(loadSettings());
   }, []);
@@ -75,8 +93,9 @@ export default function Page() {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [hash, setHash] = useState<string>("");
 
-  // fixed loss (ca fracție 0..1) — rămâne constant pe toată sesiunea
-  const lossFixedRef = useRef<number>(0);
+  // pierdere aleasă RANDOM ÎNTREAGĂ pe sesiune (ex. 31%) — salvată și ca fracție pentru calcule
+  const chosenLossPctRef = useRef<number>(0); // întreg %
+  const lossFixedRef = useRef<number>(0);     // fracție 0..1
   const processedFracRef = useRef<number>(0);
 
   // timer (resume corect)
@@ -109,8 +128,11 @@ export default function Page() {
   const fmt = (n: number) =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n.toFixed(2);
 
-  const fixedLossFor = (m: Market) =>
-    clamp((m === "BURSA" ? settings.lossBursaPct : settings.lossCryptoPct) / 100, 0, 1);
+  /** Intervalele curente */
+  const rangeFor = (m: Market) =>
+    m === "BURSA"
+      ? { min: settings.bursaMin, max: settings.bursaMax }
+      : { min: settings.cryptoMin, max: settings.cryptoMax };
 
   /** CANDLE GENERATOR */
   const nextCandle = (prev: any, marketSel: Market) => {
@@ -197,7 +219,7 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, progressPct, market]);
 
-  /** LOOP: doar progres (loss rămâne FIX) */
+  /** LOOP: doar progres (loss rămâne cel ales) */
   useEffect(() => {
     if (!isRunning) return;
 
@@ -240,8 +262,11 @@ export default function Page() {
     // REȚINEM BANII LA START (escrow)
     setDirtyMoney((d) => d - amount);
 
-    // setează loss FIX din settings (se aplică pentru toată sesiunea curentă)
-    lossFixedRef.current = fixedLossFor(market);
+    // Alege RANDOM ÎNTREG din intervalul pieței și păstrează pe toată sesiunea
+    const { min, max } = rangeFor(market);
+    const chosen = randInt(Math.min(min, max), Math.max(min, max));
+    chosenLossPctRef.current = chosen;
+    lossFixedRef.current = chosen / 100;
 
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
@@ -256,7 +281,7 @@ export default function Page() {
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Pierdere fixă: ${(lossFixedRef.current * 100).toFixed(2)}%.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Pierdere sesiune: ${chosen}%.`,
     });
   };
 
@@ -421,10 +446,11 @@ export default function Page() {
     setCandles([]);
     processedFracRef.current = 0;
     lossFixedRef.current = 0;
+    chosenLossPctRef.current = 0;
     setHash("");
   };
 
-  /** SIMULARE TAB (acum folosește PIERDERI FIXE) */
+  /** SIMULARE TAB (intervale întregi aleatoare) */
   const [simMarket, setSimMarket] = useState<Market>("CRYPTO");
   const [simAmount, setSimAmount] = useState<number>(1_000_000);
   const [simRuns, setSimRuns] = useState<number>(50);
@@ -444,33 +470,41 @@ export default function Page() {
 
   const runSimulation = () => {
     const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
-    const loss = fixedLossFor(simMarket); // FIXED
+    const { min, max } = rangeFor(simMarket);
+    const a = Math.min(min, max), b = Math.max(min, max);
+
     const rows: SimRow[] = new Array(runs);
 
+    let total = 0;
+    let lossSum = 0;
+    let minVal = Infinity, maxVal = -Infinity;
+    let minLoss = Infinity, maxLoss = -Infinity;
+
     for (let i = 0; i < runs; i++) {
-      const clean = simAmount * (1 - loss);
-      rows[i] = { clean, lossPct: loss * 100 };
+      const lossPct = randInt(a, b);            // PROCENT ÎNTREG
+      const clean = simAmount * (1 - lossPct / 100);
+      rows[i] = { clean, lossPct };
+      total += clean;
+      lossSum += lossPct;
+      if (clean < minVal) minVal = clean;
+      if (clean > maxVal) maxVal = clean;
+      if (lossPct < minLoss) minLoss = lossPct;
+      if (lossPct > maxLoss) maxLoss = lossPct;
     }
 
-    // sort DESC by clean (identice oricum)
+    // sort DESC by clean
     rows.sort((a, b) => b.clean - a.clean);
-
-    // stats
-    const total = rows.reduce((acc, r) => acc + r.clean, 0);
-    const minVal = rows[rows.length - 1].clean;
-    const maxVal = rows[0].clean;
-    const avgVal = total / rows.length;
 
     setSimResults(rows);
     setSimStats({
       total,
-      avg: avgVal,
+      avg: total / runs,
       min: minVal,
       max: maxVal,
-      avgLossPct: loss * 100,
-      minLossPct: loss * 100,
-      maxLossPct: loss * 100,
-      count: rows.length,
+      avgLossPct: lossSum / runs,
+      minLossPct: minLoss,
+      maxLossPct: maxLoss,
+      count: runs,
     });
   };
 
@@ -517,8 +551,8 @@ export default function Page() {
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={market} onChange={(e) => setMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (pierdere fixă: {settings.lossCryptoPct}%)</option>
-                <option value="BURSA">BURSĂ (pierdere fixă: {settings.lossBursaPct}%)</option>
+                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
+                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
               </select>
             </label>
 
@@ -561,15 +595,22 @@ export default function Page() {
               <canvas ref={canvasRef} width={900} height={380} style={{ width: "100%", height: 380, borderRadius: 8 }} />
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
-                Pierdere fixă: <b style={{ color: "#34d399" }}>{(lossFixedRef.current * 100 || fixedLossFor(market) * 100).toFixed(2)}%</b>
+                {isRunning ? (
+                  <>Pierdere sesiune: <b style={{ color: "#34d399" }}>{chosenLossPctRef.current}%</b></>
+                ) : (
+                  <>Interval: <b style={{ color: "#34d399" }}>
+                    {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
+                  </b></>
+                )}
               </div>
             </div>
 
             <SessionPanel
               amount={amount}
               processedFrac={processedFracRef.current}
-              currentLoss={lossFixedRef.current || fixedLossFor(market)}
+              currentLoss={lossFixedRef.current || (rangeFor(market).min/100)}
               fmt={fmt}
+              lossPctInteger={chosenLossPctRef.current || Math.min(...Object.values(rangeFor(market)))}
             />
           </div>
 
@@ -605,8 +646,8 @@ export default function Page() {
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (pierdere fixă: {settings.lossCryptoPct}%)</option>
-                <option value="BURSA">BURSĂ (pierdere fixă: {settings.lossBursaPct}%)</option>
+                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
+                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
               </select>
             </label>
             <label style={styles.label}>Suma per simulare
@@ -624,7 +665,8 @@ export default function Page() {
               <div>Medie/simulare: <b>${fmt(simStats.avg)}</b></div>
               <div>Min: <b>${fmt(simStats.min)}</b></div>
               <div>Max: <b>${fmt(simStats.max)}</b></div>
-              <div>| Pierdere fixă: <b>{simStats.avgLossPct.toFixed(2)}%</b></div>
+              <div>| Pierdere medie: <b>{Math.round(simStats.avgLossPct)}%</b></div>
+              <div>Range: <b>{Math.round(simStats.minLossPct)}–{Math.round(simStats.maxLossPct)}%</b></div>
               <div>| Rulari: <b>{simStats.count.toLocaleString()}</b></div>
             </div>
           )}
@@ -648,7 +690,7 @@ export default function Page() {
                       <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                         <td style={td}>{i + 1}</td>
                         <td style={{ ...td, color: "#e2e8f0" }}>${fmt(r.clean)}</td>
-                        <td style={{ ...td, color: "#94a3b8" }}>{r.lossPct.toFixed(2)}%</td>
+                        <td style={{ ...td, color: "#94a3b8" }}>{Math.round(r.lossPct)}%</td>
                       </tr>
                     ))}
                   </tbody>
@@ -658,33 +700,65 @@ export default function Page() {
           )}
         </main>
       ) : (
-        /* SETTINGS */
+        /* SETTINGS — intervale întregi */
         <main style={styles.card}>
-          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje Spălare (FIXE)</div>
+          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje (intervale, fără zecimale)</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
             <div style={styles.settingsBox}>
-              <div style={styles.settingsLabel}>BURSĂ — pierdere fixă (%)</div>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={settings.lossBursaPct}
-                onChange={(e) => setSettings((s) => ({ ...s, lossBursaPct: clamp(Number(e.target.value), 0, 100) }))}
-                style={{ ...styles.input, width: "100%" }}
-              />
-              <div style={styles.hint}>Se aplică la următoarea sesiune de Trading.</div>
+              <div style={styles.settingsLabel}>BURSĂ — interval (%)</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={settings.bursaMin}
+                  onChange={(e) => setSettings((s) => {
+                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                    return { ...s, bursaMin: v > s.bursaMax ? s.bursaMax : v };
+                  })}
+                  style={{ ...styles.input, width: "100%" }}
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={settings.bursaMax}
+                  onChange={(e) => setSettings((s) => {
+                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                    return { ...s, bursaMax: v < s.bursaMin ? s.bursaMin : v };
+                  })}
+                  style={{ ...styles.input, width: "100%" }}
+                />
+              </div>
+              <div style={styles.hint}>Se alege aleator un <b>întreg</b> între aceste valori la Start.</div>
             </div>
             <div style={styles.settingsBox}>
-              <div style={styles.settingsLabel}>CRYPTO — pierdere fixă (%)</div>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={settings.lossCryptoPct}
-                onChange={(e) => setSettings((s) => ({ ...s, lossCryptoPct: clamp(Number(e.target.value), 0, 100) }))}
-                style={{ ...styles.input, width: "100%" }}
-              />
-              <div style={styles.hint}>Se aplică la următoarea sesiune de Trading.</div>
+              <div style={styles.settingsLabel}>CRYPTO — interval (%)</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={settings.cryptoMin}
+                  onChange={(e) => setSettings((s) => {
+                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                    return { ...s, cryptoMin: v > s.cryptoMax ? s.cryptoMax : v };
+                  })}
+                  style={{ ...styles.input, width: "100%" }}
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={settings.cryptoMax}
+                  onChange={(e) => setSettings((s) => {
+                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                    return { ...s, cryptoMax: v < s.cryptoMin ? s.cryptoMin : v };
+                  })}
+                  style={{ ...styles.input, width: "100%" }}
+                />
+              </div>
+              <div style={styles.hint}>Ex.: 22–39 → sistemul alege 22..39% (întreg).</div>
             </div>
           </div>
 
@@ -696,14 +770,17 @@ export default function Page() {
               Salvează
             </button>
             <button
-              onClick={() => { const def = { lossBursaPct: 30, lossCryptoPct: 30 }; setSettings(def); saveSettings(def); }}
+              onClick={() => {
+                const def = { bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 };
+                setSettings(def); saveSettings(def);
+              }}
               style={{ ...styles.btn, background: "#374151" }}
             >
               Reset la implicit
             </button>
           </div>
           <div style={{ marginTop: 10, color: "#94a3b8", fontSize: 12 }}>
-            Sfătuit: Bursă 29–32%, Crypto 20–40% în RP — aici însă sunt <b>FIXE</b>, fără variații.
+            Valoarea aleasă se păstrează pe toată sesiunea curentă. Procentele se afișează fără zecimale.
           </div>
         </main>
       )}
@@ -782,11 +859,13 @@ function SessionPanel({
   processedFrac,
   currentLoss,
   fmt,
+  lossPctInteger,
 }: {
   amount: number;
   processedFrac: number;
   currentLoss: number;
   fmt: (n: number) => string;
+  lossPctInteger: number;
 }) {
   const processedAmt = amount * processedFrac;
   const cleanNow = processedAmt * (1 - currentLoss);
@@ -809,7 +888,7 @@ function SessionPanel({
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
       <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Pierdere fixă: <b style={{ color: "#34d399" }}>{(currentLoss * 100).toFixed(2)}%</b>
+        Pierdere sesiune: <b style={{ color: "#34d399" }}>{Math.round((currentLoss * 100)) || lossPctInteger}%</b>
       </div>
     </div>
   );
