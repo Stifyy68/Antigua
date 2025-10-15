@@ -85,7 +85,7 @@ export default function Page() {
     const base = prev ? prev.close : 80;
     const vol = marketSel === "BURSA" ? 0.6 : 1.6;
     const delta = (Math.random() - 0.5) * 2 * vol;
-    const open = base;
+    thead; const open = base;
     const close = clamp(open + delta, 60, 100);
     const wick = Math.abs(delta) + Math.random() * (vol * 0.6);
     const high = clamp(Math.max(open, close) + Math.random() * wick, 60, 100);
@@ -218,6 +218,9 @@ export default function Page() {
     if (amount <= 0) return alert("Introdu o sumă pozitivă.");
     if (amount > dirtyMoney) return alert("Nu ai suficienți bani murdari.");
 
+    // REȚINEM BANII LA START (escrow)
+    setDirtyMoney((d) => d - amount);
+
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
     processedFracRef.current = 0;
@@ -236,7 +239,7 @@ export default function Page() {
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market}.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari.`,
     });
   };
 
@@ -246,9 +249,9 @@ export default function Page() {
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
-    const dirtyReturn = unprocessed * 0.96;
-    const feeDirtyReturn = unprocessed * 0.04;
-    const feeTransfer = cleanProcessed * 0.04;
+    const dirtyReturn = unprocessed * 0.96;      // după -4%
+    const feeDirtyReturn = unprocessed * 0.04;   // pierderea pe murdar
+    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi bancă
 
     setPayoutModal({
       visible: true,
@@ -305,22 +308,22 @@ export default function Page() {
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
 
     if (mode === "FINAL") {
-      setDirtyMoney((d) => Math.max(0, d - amount));
+      // murdarii au fost deja reținuți la start
       setCleanMoney((c) => c + cleanAmount);
       pushTx({
         id: uuidv4(),
         ts: Date.now(),
         type: "PROCESS_COMPLETE",
         market,
-        amountDirty: amount,
         amountClean: cleanAmount,
         note: `Final 100% — CASH.`,
       });
       finishAndClose();
       resetSession();
     } else {
+      // EARLY: curat procesat → Cash; murdar neprocesat → se întoarce (−4%)
       setCleanMoney((c) => c + cleanAmount);
-      setDirtyMoney((d) => Math.max(0, d - amount + dirtyReturn));
+      setDirtyMoney((d) => d + dirtyReturn);
       pushTx({
         id: uuidv4(),
         ts: Date.now(),
@@ -351,7 +354,6 @@ export default function Page() {
     const net = cleanAmount - feeTransfer;
 
     if (mode === "FINAL") {
-      setDirtyMoney((d) => Math.max(0, d - amount));
       setBankBalance((b) => b + net);
       pushTx({
         id: uuidv4(),
@@ -366,7 +368,7 @@ export default function Page() {
     } else {
       const feeDirtyReturn = (amount - amount * processedFracRef.current) * 0.04;
       setBankBalance((b) => b + net);
-      setDirtyMoney((d) => Math.max(0, d - amount + dirtyReturn));
+      setDirtyMoney((d) => d + dirtyReturn);
       pushTx({
         id: uuidv4(),
         ts: Date.now(),
@@ -393,9 +395,7 @@ export default function Page() {
     if (modalBusy) return;
     const wasEarly = payoutModal.mode === "EARLY";
     finishAndClose();
-    if (wasEarly) {
-      setIsRunning(true); // resume
-    }
+    if (wasEarly) setIsRunning(true);
   };
 
   const resetSession = () => {
@@ -423,29 +423,50 @@ export default function Page() {
     avgLossPct: number;
     minLossPct: number;
     maxLossPct: number;
+    count: number;
   } | null>(null);
 
   const runSimulation = () => {
+    // cap la 100001
+    const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
     const { min, max } = lossRange(simMarket);
-    const rows: SimRow[] = [];
-    for (let i = 0; i < simRuns; i++) {
+    const rows: SimRow[] = new Array(runs);
+
+    for (let i = 0; i < runs; i++) {
       const loss = min + Math.random() * (max - min);
       const clean = simAmount * (1 - loss);
-      rows.push({ clean, lossPct: loss * 100 });
+      rows[i] = { clean, lossPct: loss * 100 };
     }
+
     // sort DESC by clean
     rows.sort((a, b) => b.clean - a.clean);
 
-    const total = rows.reduce((acc, r) => acc + r.clean, 0);
-    const avg = total / rows.length;
-    const minVal = Math.min(...rows.map((r) => r.clean));
-    const maxVal = Math.max(...rows.map((r) => r.clean));
-    const avgLossPct = rows.reduce((acc, r) => acc + r.lossPct, 0) / rows.length;
-    const minLossPct = Math.min(...rows.map((r) => r.lossPct));
-    const maxLossPct = Math.max(...rows.map((r) => r.lossPct));
+    // stats
+    let total = 0, totalLoss = 0;
+    let minVal = rows[0].clean, maxVal = rows[0].clean;
+    let minLoss = rows[0].lossPct, maxLoss = rows[0].lossPct;
 
-    setSimResults(rows.slice(0, 200));
-    setSimStats({ total, avg, min: minVal, max: maxVal, avgLossPct, minLossPct, maxLossPct });
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      total += r.clean;
+      totalLoss += r.lossPct;
+      if (r.clean < minVal) minVal = r.clean;
+      if (r.clean > maxVal) maxVal = r.clean;
+      if (r.lossPct < minLoss) minLoss = r.lossPct;
+      if (r.lossPct > maxLoss) maxLoss = r.lossPct;
+    }
+
+    setSimResults(rows); // ATENȚIE: poate fi mare, dar asta ai cerut
+    setSimStats({
+      total,
+      avg: total / rows.length,
+      min: minVal,
+      max: maxVal,
+      avgLossPct: totalLoss / rows.length,
+      minLossPct: minLoss,
+      maxLossPct: maxLoss,
+      count: rows.length,
+    });
   };
 
   /** CLEANUP RAF */
@@ -458,7 +479,7 @@ export default function Page() {
   /** RENDER */
   return (
     <div style={styles.page}>
-      {/* Header minimalist (fără subtitluri urâte) */}
+      {/* Header minimal (fără text suplimentar) */}
       <header style={styles.header}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={styles.logo}>¥</div>
@@ -584,7 +605,7 @@ export default function Page() {
               <input type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} style={{ ...styles.input, width: 160 }} />
             </label>
             <label style={styles.label}>Număr simulări
-              <input type="number" value={simRuns} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
+              <input type="number" value={simRuns} min={1} max={100001} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
             </label>
             <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }}>Rulează</button>
           </div>
@@ -598,6 +619,7 @@ export default function Page() {
               <div>| Pierdere medie: <b>{simStats.avgLossPct.toFixed(2)}%</b></div>
               <div>Min pierdere: <b>{simStats.minLossPct.toFixed(2)}%</b></div>
               <div>Max pierdere: <b>{simStats.maxLossPct.toFixed(2)}%</b></div>
+              <div>| Rulari: <b>{simStats.count.toLocaleString()}</b></div>
             </div>
           )}
 
@@ -606,15 +628,26 @@ export default function Page() {
               <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
                 Rezultate (descrescător după curat)
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px,1fr))", gap: 8 }}>
-                {simResults.map((r, i) => (
-                  <div key={i} style={styles.simCell}>
-                    #{i + 1}: ${fmt(r.clean)} <br />
-                    <span style={{ color: "#94a3b8", fontSize: 12 }}>
-                      pierdere: {r.lossPct.toFixed(2)}%
-                    </span>
-                  </div>
-                ))}
+              {/* listă simplă (mai ușoară decât grid de carduri) */}
+              <div style={{ maxHeight: 480, overflow: "auto", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ background: "#0b1a3a", color: "#cbd5e1" }}>
+                      <th style={th}>#</th>
+                      <th style={th}>Curat ($)</th>
+                      <th style={th}>Pierdere (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {simResults.map((r, i) => (
+                      <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                        <td style={td}>{i + 1}</td>
+                        <td style={{ ...td, color: "#e2e8f0" }}>${fmt(r.clean)}</td>
+                        <td style={{ ...td, color: "#94a3b8" }}>{r.lossPct.toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
@@ -673,12 +706,7 @@ export default function Page() {
               <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }}>
                 Transfer Bancar (−4%)
               </button>
-              <button onClick={() => {
-                const wasEarly = payoutModal.mode === "EARLY";
-                setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
-                setModalBusy(false);
-                if (wasEarly) setIsRunning(true);
-              }} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
+              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
                 Anulează
               </button>
             </div>
@@ -686,7 +714,7 @@ export default function Page() {
         </div>
       )}
 
-      {/* FOOTER — mesaj cerut */}
+      {/* FOOTER */}
       <footer style={styles.footer}>
         Made by <b>Stifyy</b> in colaboration with <b>Mr Yobeu</b>.
       </footer>
@@ -694,7 +722,6 @@ export default function Page() {
   );
 }
 
-/** Session side panel */
 function SessionPanel({
   amount,
   processedFrac,
@@ -741,6 +768,10 @@ function Row({ k, v, accent }: { k: string; v: string; accent?: "green" | "red" 
     </div>
   );
 }
+
+/** tiny table styles for simulation */
+const th: React.CSSProperties = { textAlign: "left", padding: "8px 10px" };
+const td: React.CSSProperties = { padding: "6px 10px" };
 
 /** Styles */
 const styles: Record<string, React.CSSProperties> = {
@@ -882,14 +913,6 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 12,
     fontSize: 14,
     flexWrap: "wrap",
-  },
-  simCell: {
-    background: "#0a1631",
-    border: "1px solid rgba(255,255,255,0.06)",
-    borderRadius: 8,
-    padding: 8,
-    color: "#e2e8f0",
-    fontSize: 13,
   },
   modalBackdrop: {
     position: "fixed",
