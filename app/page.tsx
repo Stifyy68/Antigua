@@ -26,18 +26,18 @@ type Tx = {
 };
 
 export default function Page() {
-  /** --- WALLET --- */
+  /** WALLET */
   const [dirtyMoney, setDirtyMoney] = useState<number>(10_000_000);
   const [cleanMoney, setCleanMoney] = useState<number>(0);
   const [bankBalance, setBankBalance] = useState<number>(0);
 
-  /** --- TABS --- */
+  /** UI */
   const [tab, setTab] = useState<Tab>("TRADING");
 
-  /** --- TRADING STATE --- */
-  const [market, setMarket] = useState<Market>("BURSA");
-  const [amount, setAmount] = useState<number>(100_000);
-  const [daySeconds, setDaySeconds] = useState<number>(10); // 1 "zi" = 10s (default)
+  /** TRADING STATE */
+  const [market, setMarket] = useState<Market>("CRYPTO"); // default CRYPTO
+  const [amount, setAmount] = useState<number>(1_000_000); // default 1M
+  const [daySeconds, setDaySeconds] = useState<number>(10); // 1 „zi” = 10s
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [hash, setHash] = useState<string>("");
@@ -47,21 +47,20 @@ export default function Page() {
   const currentLossRef = useRef<number>(0);
   const processedFracRef = useRef<number>(0);
 
-  // pentru cronometru/resume corect
-  const baseStartMsRef = useRef<number>(0); // ms (t0 efectiv)
-  const wantResumeRef = useRef<boolean>(false); // dacă venim din "Anulează" (EARLY) reluăm
+  // timer (resume corect)
+  const baseStartMsRef = useRef<number>(0);
 
-  // candles vizual
+  // chart
   const [candles, setCandles] = useState<
     { t: number; open: number; high: number; low: number; close: number }[]
   >([]);
   const rafRef = useRef<number | null>(null);
 
-  /** --- TRANSACTIONS (EXTRASE) --- */
+  /** TRANSACTIONS */
   const [transactions, setTransactions] = useState<Tx[]>([]);
   const pushTx = (tx: Tx) => setTransactions((t) => [tx, ...t].slice(0, 300));
 
-  /** --- MODAL (POP-UP) Payout --- */
+  /** PAYOUT MODAL */
   const [payoutModal, setPayoutModal] = useState<{
     visible: boolean;
     mode: "FINAL" | "EARLY";
@@ -71,14 +70,17 @@ export default function Page() {
     feeDirtyReturn?: number;  // 4% din partea neprocesată (la EARLY)
   }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
 
-  /** --- UTILS --- */
+  // PREVINE MULTI-CLICK în pop-up
+  const [modalBusy, setModalBusy] = useState<boolean>(false);
+
+  /** UTILS */
   const fmt = (n: number) =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n.toFixed(2);
 
   const lossRange = (m: Market) => (m === "BURSA" ? { min: 0.29, max: 0.32 } : { min: 0.20, max: 0.40 });
   const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
-  /** --- CANDLE GENERATOR --- */
+  /** CANDLE GENERATOR */
   const nextCandle = (prev: any, marketSel: Market) => {
     const base = prev ? prev.close : 80;
     const vol = marketSel === "BURSA" ? 0.6 : 1.6;
@@ -92,7 +94,7 @@ export default function Page() {
     return { t: tPlot, open, high, low, close };
   };
 
-  /** --- CHART (canvas) --- */
+  /** CHART (canvas) */
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawChart = () => {
     const cvs = canvasRef.current;
@@ -163,15 +165,12 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, progressPct, market]);
 
-  /** --- LOOP: progres + loss RANDOM bounded --- */
+  /** LOOP: progres + loss RANDOM bounded */
   useEffect(() => {
     if (!isRunning) return;
 
     const totalMs = daySeconds * 1000;
-
-    // setăm corect t0 (start) atât pentru start nou, cât și pentru RESUME:
-    // - start nou: processedFrac=0 -> baseStart=now
-    // - resume: processedFrac>0 -> baseStart=now - frac*totalMs
+    // dacă reluăm, processedFracRef este păstrat — recalculăm t0 astfel încât să continue fluid
     baseStartMsRef.current = performance.now() - processedFracRef.current * totalMs;
 
     const { min, max } = lossRange(market);
@@ -204,8 +203,7 @@ export default function Page() {
       if (frac < 1 && isRunning) {
         rafRef.current = requestAnimationFrame(tick);
       } else {
-        // complet 100% -> deschide POP-UP final
-        openPayoutModalFinal();
+        openPayoutModalFinal(); // 100%
       }
     };
 
@@ -216,7 +214,7 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, daySeconds, market]);
 
-  /** --- ACTIONS: Start / Withdraw Early / Reset --- */
+  /** ACTIONS */
   const startProcess = () => {
     if (isRunning) return;
     if (amount <= 0) return alert("Introdu o sumă pozitivă.");
@@ -245,15 +243,14 @@ export default function Page() {
   };
 
   const openPayoutModalEarly = () => {
-    // <100%: partea procesată -> curat, partea neprocesată -> murdar -4% fee
     const frac = processedFracRef.current;
     const loss = currentLossRef.current;
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
     const dirtyReturn = unprocessed * 0.96;      // după -4%
-    const feeDirtyReturn = unprocessed * 0.04;   // cât pierzi aici
-    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi transfer
+    const feeDirtyReturn = unprocessed * 0.04;   // pierderea
+    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi bancă
 
     setPayoutModal({
       visible: true,
@@ -263,10 +260,10 @@ export default function Page() {
       feeDirtyReturn,
       feeTransfer,
     });
+    setModalBusy(false);
   };
 
   const openPayoutModalFinal = () => {
-    // 100%: totul curat
     const finalLoss = currentLossRef.current;
     const cleanFinal = amount * (1 - finalLoss);
     const feeTransfer = cleanFinal * 0.04;
@@ -279,13 +276,14 @@ export default function Page() {
       feeTransfer,
       feeDirtyReturn: 0,
     });
+    setModalBusy(false);
   };
 
   const withdrawEarly = () => {
     if (!isRunning) return;
     setIsRunning(false); // întrerupem
     setProgressPct(processedFracRef.current * 100);
-    openPayoutModalEarly(); // alegi Cash / Bank / (Anulează = resume)
+    openPayoutModalEarly(); // alegi Cash / Bank / Anulează(=resume)
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
@@ -296,13 +294,21 @@ export default function Page() {
     });
   };
 
-  /** --- MODAL HANDLERS (Cash / Bank / Cancel) --- */
+  /** PAYOUT HANDLERS (Cash / Bank / Cancel) */
+  const finishAndClose = () => {
+    // închidem modalul imediat ca să nu pară „înghețat”
+    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+    setModalBusy(false);
+  };
+
   const handlePayoutCash = () => {
+    if (modalBusy) return;
+    setModalBusy(true);
+
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
 
     if (mode === "FINAL") {
-      // toți banii curat → wallet clean; scade din murdar
-      setDirtyMoney((d) => d - amount);
+      setDirtyMoney((d) => Math.max(0, d - amount));
       setCleanMoney((c) => c + cleanAmount);
       pushTx({
         id: uuidv4(),
@@ -313,12 +319,11 @@ export default function Page() {
         amountClean: cleanAmount,
         note: `Final 100% — CASH.`,
       });
-      // închidem complet sesiunea
+      finishAndClose();
       resetSession();
     } else {
-      // EARLY: curat procesat → wallet clean; murdar neprocesat → murdar -4%
       setCleanMoney((c) => c + cleanAmount);
-      setDirtyMoney((d) => d - amount + dirtyReturn);
+      setDirtyMoney((d) => Math.max(0, d - amount + dirtyReturn));
       pushTx({
         id: uuidv4(),
         ts: Date.now(),
@@ -335,18 +340,21 @@ export default function Page() {
         amountDirty: dirtyReturn,
         note: `Early return murdar — pierdere fee 4%: $${fmt((amount - amount * (processedFracRef.current)) * 0.04)}.`,
       });
-      // sesiunea s-a încheiat
+      finishAndClose();
       resetSession();
     }
   };
 
   const handlePayoutBank = () => {
+    if (modalBusy) return;
+    setModalBusy(true);
+
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
     const feeTransfer = cleanAmount * 0.04;
     const net = cleanAmount - feeTransfer;
 
     if (mode === "FINAL") {
-      setDirtyMoney((d) => d - amount);
+      setDirtyMoney((d) => Math.max(0, d - amount));
       setBankBalance((b) => b + net);
       pushTx({
         id: uuidv4(),
@@ -356,12 +364,12 @@ export default function Page() {
         amountClean: net,
         note: `Final 100% → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
+      finishAndClose();
       resetSession();
     } else {
-      // EARLY: curat procesat -> bank net; murdar neprocesat -> murdar -4%
       const feeDirtyReturn = (amount - amount * processedFracRef.current) * 0.04;
       setBankBalance((b) => b + net);
-      setDirtyMoney((d) => d - amount + dirtyReturn);
+      setDirtyMoney((d) => Math.max(0, d - amount + dirtyReturn));
       pushTx({
         id: uuidv4(),
         ts: Date.now(),
@@ -378,25 +386,19 @@ export default function Page() {
         amountDirty: dirtyReturn,
         note: `Early return murdar — pierdere fee 4%: $${fmt(feeDirtyReturn)}.`,
       });
+      finishAndClose();
       resetSession();
     }
   };
 
-  // AICI: dacă e EARLY și apeși "Anulează", reluăm procesarea de unde a rămas
+  // Anulează: dacă era EARLY → reia spălarea; dacă era FINAL → doar închide
   const handlePayoutCancel = () => {
+    if (modalBusy) return;
     const wasEarly = payoutModal.mode === "EARLY";
-    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+    finishAndClose();
     if (wasEarly) {
-      // reia spălarea de unde a rămas
-      resumeProcess();
+      setIsRunning(true); // resume
     }
-  };
-
-  // Repornește procesarea de la fracțiunea curentă (fără să reseteze nimic)
-  const resumeProcess = () => {
-    if (isRunning) return;
-    // nu resetăm loss-ul, nici processedFracRef; doar reluăm timerul în effect (care setează baseStart în funcție de fracția curentă)
-    setIsRunning(true);
   };
 
   const resetSession = () => {
@@ -409,9 +411,9 @@ export default function Page() {
     setHash("");
   };
 
-  /** --- SIMULARE TAB --- */
-  const [simMarket, setSimMarket] = useState<Market>("BURSA");
-  const [simAmount, setSimAmount] = useState<number>(100_000);
+  /** SIMULARE TAB */
+  const [simMarket, setSimMarket] = useState<Market>("CRYPTO");
+  const [simAmount, setSimAmount] = useState<number>(1_000_000);
   const [simRuns, setSimRuns] = useState<number>(50);
 
   type SimRow = { clean: number; lossPct: number };
@@ -434,11 +436,9 @@ export default function Page() {
       const clean = simAmount * (1 - loss);
       rows.push({ clean, lossPct: loss * 100 });
     }
-
-    // sort DESC by clean (rezultate descrescător)
+    // sort DESC by clean
     rows.sort((a, b) => b.clean - a.clean);
 
-    // stats
     const total = rows.reduce((acc, r) => acc + r.clean, 0);
     const avg = total / rows.length;
     const minVal = Math.min(...rows.map((r) => r.clean));
@@ -447,18 +447,18 @@ export default function Page() {
     const minLossPct = Math.min(...rows.map((r) => r.lossPct));
     const maxLossPct = Math.max(...rows.map((r) => r.lossPct));
 
-    setSimResults(rows.slice(0, 200)); // afișăm primele 200
+    setSimResults(rows.slice(0, 200));
     setSimStats({ total, avg, min: minVal, max: maxVal, avgLossPct, minLossPct, maxLossPct });
   };
 
-  /** --- CLEANUP RAF --- */
+  /** CLEANUP RAF */
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
-  /** --- RENDER --- */
+  /** RENDER */
   return (
     <div style={styles.page}>
       <header style={styles.header}>
@@ -476,16 +476,10 @@ export default function Page() {
 
       {/* Tabs */}
       <div style={styles.tabs}>
-        <button
-          onClick={() => setTab("TRADING")}
-          style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}
-        >
+        <button onClick={() => setTab("TRADING")} style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}>
           Trading
         </button>
-        <button
-          onClick={() => setTab("SIMULARE")}
-          style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}
-        >
+        <button onClick={() => setTab("SIMULARE")} style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}>
           Simulare
         </button>
       </div>
@@ -496,8 +490,8 @@ export default function Page() {
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={market} onChange={(e) => setMarket(e.target.value as Market)} style={styles.input}>
-                <option value="BURSA">BURSĂ (loss 29–32%)</option>
                 <option value="CRYPTO">CRYPTO (loss 20–40%)</option>
+                <option value="BURSA">BURSĂ (loss 29–32%)</option>
               </select>
             </label>
 
@@ -508,7 +502,7 @@ export default function Page() {
                 max={dirtyMoney}
                 value={amount}
                 onChange={(e) => setAmount(Number(e.target.value))}
-                style={{ ...styles.input, width: 140 }}
+                style={{ ...styles.input, width: 160 }}
               />
             </label>
 
@@ -552,7 +546,7 @@ export default function Page() {
             />
           </div>
 
-          {/* Extrase (tranzacții) */}
+          {/* Extrase */}
           <div style={{ marginTop: 16 }}>
             <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>Extrase</div>
             <div style={{ maxHeight: 260, overflow: "auto" }}>
@@ -584,15 +578,15 @@ export default function Page() {
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
-                <option value="BURSA">BURSĂ (29–32%)</option>
                 <option value="CRYPTO">CRYPTO (20–40%)</option>
+                <option value="BURSA">BURSĂ (29–32%)</option>
               </select>
             </label>
             <label style={styles.label}>Suma per simulare
-              <input type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} style={{ ...styles.input, width: 140 }} />
+              <input type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} style={{ ...styles.input, width: 160 }} />
             </label>
             <label style={styles.label}>Număr simulări
-              <input type="number" value={simRuns} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 120 }} />
+              <input type="number" value={simRuns} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
             </label>
             <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }}>Rulează</button>
           </div>
@@ -629,7 +623,7 @@ export default function Page() {
         </main>
       )}
 
-      {/* POP-UP payout */}
+      {/* POP-UP payout (anti-multi-click, se închide corect) */}
       {payoutModal.visible && (
         <div style={styles.modalBackdrop}>
           <div style={styles.modalCard}>
@@ -644,14 +638,10 @@ export default function Page() {
                 </div>
                 <div style={{ ...styles.modalBox }}>
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Dacă alegi Transfer Bancar:</div>
-                  <div>
-                    Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b>
-                  </div>
-                  <div>
-                    Vei primi în bancă: <b style={{ color: "#34d399" }}>
-                      ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
-                    </b>
-                  </div>
+                  <div>Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b></div>
+                  <div>Vei primi în bancă: <b style={{ color: "#34d399" }}>
+                    ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
+                  </b></div>
                 </div>
               </>
             ) : (
@@ -679,15 +669,13 @@ export default function Page() {
             </div>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button onClick={handlePayoutCash} style={{ ...styles.btn, background: "#16a34a" }}>Cash</button>
-              <button onClick={handlePayoutBank} style={{ ...styles.btn, background: "#0ea5a4" }}>
+              <button onClick={handlePayoutCash} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#16a34aaa" : "#16a34a", pointerEvents: modalBusy ? "none" : "auto" }}>
+                Cash
+              </button>
+              <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }}>
                 Transfer Bancar (−4%)
               </button>
-              <button
-                onClick={handlePayoutCancel}
-                style={{ ...styles.btn, background: "#374151" }}
-                title={payoutModal.mode === "EARLY" ? "Continuă spălarea" : "Închide"}
-              >
+              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
                 Anulează
               </button>
             </div>
@@ -698,7 +686,7 @@ export default function Page() {
   );
 }
 
-/** --- Session side panel --- */
+/** Session side panel */
 function SessionPanel({
   amount,
   processedFrac,
@@ -746,17 +734,17 @@ function Row({ k, v, accent }: { k: string; v: string; accent?: "green" | "red" 
   );
 }
 
-/** --- Styles (inline, no Tailwind) --- */
+/** Styles */
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
     background: "#020617",
     color: "white",
-    padding: 18,
+    padding: 12, // mai mic, fără bandă sus
     fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
     display: "flex",
     flexDirection: "column",
-    gap: 12,
+    gap: 10,
     alignItems: "center",
   },
   header: {
@@ -767,8 +755,8 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: 10,
+    padding: 10,
   },
   logo: {
     width: 34,
@@ -816,8 +804,8 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: 1200,
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 10,
+    padding: 12,
   },
   controlsRow: {
     display: "flex",
