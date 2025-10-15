@@ -47,12 +47,15 @@ export default function Page() {
   const currentLossRef = useRef<number>(0);
   const processedFracRef = useRef<number>(0);
 
+  // pentru cronometru/resume corect
+  const baseStartMsRef = useRef<number>(0); // ms (t0 efectiv)
+  const wantResumeRef = useRef<boolean>(false); // dacă venim din "Anulează" (EARLY) reluăm
+
   // candles vizual
   const [candles, setCandles] = useState<
     { t: number; open: number; high: number; low: number; close: number }[]
   >([]);
   const rafRef = useRef<number | null>(null);
-  const startAtRef = useRef<number>(0);
 
   /** --- TRANSACTIONS (EXTRASE) --- */
   const [transactions, setTransactions] = useState<Tx[]>([]);
@@ -163,10 +166,15 @@ export default function Page() {
   /** --- LOOP: progres + loss RANDOM bounded --- */
   useEffect(() => {
     if (!isRunning) return;
-    const totalMs = daySeconds * 1000;
-    startAtRef.current = performance.now();
-    const { min, max } = lossRange(market);
 
+    const totalMs = daySeconds * 1000;
+
+    // setăm corect t0 (start) atât pentru start nou, cât și pentru RESUME:
+    // - start nou: processedFrac=0 -> baseStart=now
+    // - resume: processedFrac>0 -> baseStart=now - frac*totalMs
+    baseStartMsRef.current = performance.now() - processedFracRef.current * totalMs;
+
+    const { min, max } = lossRange(market);
     if (!lossValRef.current) lossValRef.current = min + Math.random() * (max - min);
     currentLossRef.current = lossValRef.current;
 
@@ -174,7 +182,7 @@ export default function Page() {
 
     const tick = () => {
       const now = performance.now();
-      const elapsed = now - startAtRef.current;
+      const elapsed = now - baseStartMsRef.current;
       const frac = clamp(elapsed / totalMs, 0, 1);
 
       processedFracRef.current = frac;
@@ -275,9 +283,9 @@ export default function Page() {
 
   const withdrawEarly = () => {
     if (!isRunning) return;
-    setIsRunning(false);
+    setIsRunning(false); // întrerupem
     setProgressPct(processedFracRef.current * 100);
-    openPayoutModalEarly(); // alegi Cash / Bank în pop-up
+    openPayoutModalEarly(); // alegi Cash / Bank / (Anulează = resume)
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
@@ -288,7 +296,7 @@ export default function Page() {
     });
   };
 
-  /** --- MODAL HANDLERS (Cash / Bank) --- */
+  /** --- MODAL HANDLERS (Cash / Bank / Cancel) --- */
   const handlePayoutCash = () => {
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
 
@@ -305,6 +313,8 @@ export default function Page() {
         amountClean: cleanAmount,
         note: `Final 100% — CASH.`,
       });
+      // închidem complet sesiunea
+      resetSession();
     } else {
       // EARLY: curat procesat → wallet clean; murdar neprocesat → murdar -4%
       setCleanMoney((c) => c + cleanAmount);
@@ -325,9 +335,9 @@ export default function Page() {
         amountDirty: dirtyReturn,
         note: `Early return murdar — pierdere fee 4%: $${fmt((amount - amount * (processedFracRef.current)) * 0.04)}.`,
       });
+      // sesiunea s-a încheiat
+      resetSession();
     }
-
-    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
   };
 
   const handlePayoutBank = () => {
@@ -346,6 +356,7 @@ export default function Page() {
         amountClean: net,
         note: `Final 100% → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
+      resetSession();
     } else {
       // EARLY: curat procesat -> bank net; murdar neprocesat -> murdar -4%
       const feeDirtyReturn = (amount - amount * processedFracRef.current) * 0.04;
@@ -367,9 +378,25 @@ export default function Page() {
         amountDirty: dirtyReturn,
         note: `Early return murdar — pierdere fee 4%: $${fmt(feeDirtyReturn)}.`,
       });
+      resetSession();
     }
+  };
 
+  // AICI: dacă e EARLY și apeși "Anulează", reluăm procesarea de unde a rămas
+  const handlePayoutCancel = () => {
+    const wasEarly = payoutModal.mode === "EARLY";
     setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+    if (wasEarly) {
+      // reia spălarea de unde a rămas
+      resumeProcess();
+    }
+  };
+
+  // Repornește procesarea de la fracțiunea curentă (fără să reseteze nimic)
+  const resumeProcess = () => {
+    if (isRunning) return;
+    // nu resetăm loss-ul, nici processedFracRef; doar reluăm timerul în effect (care setează baseStart în funcție de fracția curentă)
+    setIsRunning(true);
   };
 
   const resetSession = () => {
@@ -408,7 +435,7 @@ export default function Page() {
       rows.push({ clean, lossPct: loss * 100 });
     }
 
-    // sort DESC by clean
+    // sort DESC by clean (rezultate descrescător)
     rows.sort((a, b) => b.clean - a.clean);
 
     // stats
@@ -602,7 +629,7 @@ export default function Page() {
         </main>
       )}
 
-      {/* POP-UP payout: arată pierderile exacte */}
+      {/* POP-UP payout */}
       {payoutModal.visible && (
         <div style={styles.modalBackdrop}>
           <div style={styles.modalCard}>
@@ -617,7 +644,7 @@ export default function Page() {
                 </div>
                 <div style={{ ...styles.modalBox }}>
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Dacă alegi Transfer Bancar:</div>
-                  <div className="x">
+                  <div>
                     Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b>
                   </div>
                   <div>
@@ -657,8 +684,9 @@ export default function Page() {
                 Transfer Bancar (−4%)
               </button>
               <button
-                onClick={() => setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 })}
+                onClick={handlePayoutCancel}
                 style={{ ...styles.btn, background: "#374151" }}
+                title={payoutModal.mode === "EARLY" ? "Continuă spălarea" : "Închide"}
               >
                 Anulează
               </button>
