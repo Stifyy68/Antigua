@@ -315,14 +315,14 @@ export default function Page() {
     setProgressPct(0);
     setIsRunning(true);
 
-    // Notă start: folosim Rata Conversie (100 - pierdere)
+    // Notă start: Rata Conversie (inversă) = pierdere aleasă (nu 100 - pierdere)
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Rata Conversie: ${100 - chosen}%.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Rata Conversie: ${chosen}%.`,
     });
   };
 
@@ -696,9 +696,9 @@ export default function Page() {
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
-                  // Rata Conversie = 100 - pierdere
+                  // Rata Conversie (inversă) = pierdere fixă a sesiunii
                   <>Rata Conversie: <b style={{ color: "#34d399" }}>
-                    {Math.max(0, 100 - (chosenLossPctRef.current || 0))}%
+                    {chosenLossPctRef.current || 0}%
                   </b></>
                 ) : (
                   <>Interval: <b style={{ color: "#34d399" }}>
@@ -979,11 +979,11 @@ function SessionPanel({
   const totalIfEarlyNow = cleanNow + dirtyReturnIfEarly;
   const profitOnProcessedNow = cleanNow - processedAmt;
 
-  // Rata Conversie curentă (fallback pe lossPctInteger dacă nu e setat currentLoss)
+  // Rata Conversie (inversă) = pierderea curentă în %
   const conversionPct = (() => {
-    const byFrac = Math.round((1 - currentLoss) * 100);
-    const byIntFallback = 100 - (lossPctInteger || 0);
-    const val = Number.isFinite(byFrac) && byFrac > 0 ? byFrac : byIntFallback;
+    const byFrac = Math.round(currentLoss * 100);
+    const byIntFallback = lossPctInteger || 0;
+    const val = Number.isFinite(byFrac) && byFrac >= 0 ? byFrac : byIntFallback;
     return Math.max(0, val);
   })();
 
