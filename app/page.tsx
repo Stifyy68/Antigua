@@ -315,13 +315,14 @@ export default function Page() {
     setProgressPct(0);
     setIsRunning(true);
 
+    // Notă start: folosim Rata Conversie (100 - pierdere)
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Pierdere sesiune: ${chosen}%.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Rata Conversie: ${100 - chosen}%.`,
     });
   };
 
@@ -695,7 +696,10 @@ export default function Page() {
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
-                  <>Pierdere sesiune: <b style={{ color: "#34d399" }}>{chosenLossPctRef.current}%</b></>
+                  // Rata Conversie = 100 - pierdere
+                  <>Rata Conversie: <b style={{ color: "#34d399" }}>
+                    {Math.max(0, 100 - (chosenLossPctRef.current || 0))}%
+                  </b></>
                 ) : (
                   <>Interval: <b style={{ color: "#34d399" }}>
                     {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
@@ -772,7 +776,9 @@ export default function Page() {
 
           {simResults.length > 0 && (
             <div style={{ marginTop: 12 }}>
-              <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>Rezultate (descrescător după curat)</div>
+              <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
+                Rezultate (descrescător după curat)
+              </div>
               <div style={{ maxHeight: 480, overflow: "auto", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8 }}>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
@@ -879,7 +885,7 @@ export default function Page() {
             </button>
           </div>
           <div style={{ marginTop: 10, color: "#94a3b8", fontSize: 12 }}>
-            Valoarea aleasă se păstrează pe toată sesiunea curentă. Procentele se afișează fără zecimale.
+            Valorile alese se păstrează pe toată sesiunea curentă. Procentele se afișează fără zecimale.
           </div>
         </main>
       )}
@@ -956,9 +962,9 @@ export default function Page() {
 function SessionPanel({
   amount,
   processedFrac,
-  currentLoss,
+  currentLoss,         // fracție 0..1
   fmt,
-  lossPctInteger,
+  lossPctInteger,      // pierdere întreagă (%)
 }: {
   amount: number;
   processedFrac: number;
@@ -972,6 +978,14 @@ function SessionPanel({
   const dirtyReturnIfEarly = unprocessed * 0.96;
   const totalIfEarlyNow = cleanNow + dirtyReturnIfEarly;
   const profitOnProcessedNow = cleanNow - processedAmt;
+
+  // Rata Conversie curentă (fallback pe lossPctInteger dacă nu e setat currentLoss)
+  const conversionPct = (() => {
+    const byFrac = Math.round((1 - currentLoss) * 100);
+    const byIntFallback = 100 - (lossPctInteger || 0);
+    const val = Number.isFinite(byFrac) && byFrac > 0 ? byFrac : byIntFallback;
+    return Math.max(0, val);
+  })();
 
   return (
     <div style={styles.panel} className="panel-elevated ui-card gradient-border">
@@ -987,7 +1001,7 @@ function SessionPanel({
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
       <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Pierdere sesiune: <b style={{ color: "#34d399" }}>{Math.round((currentLoss * 100)) || lossPctInteger}%</b>
+        Rata Conversie: <b style={{ color: "#34d399" }}>{conversionPct}%</b>
       </div>
     </div>
   );
