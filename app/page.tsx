@@ -45,21 +45,31 @@ function useTweenedNumber(value: number, duration = 450) {
   const [display, setDisplay] = useState(value);
   const raf = useRef<number | null>(null);
   useEffect(() => {
-    const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) { setDisplay(value); return; }
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      setDisplay(value);
+      return;
+    }
     const start = performance.now();
     const from = display;
-    if (Math.abs(value - from) < 0.5) { setDisplay(value); return; }
+    if (Math.abs(value - from) < 0.5) {
+      setDisplay(value);
+      return;
+    }
     const d = Math.max(120, duration);
     const tick = (t: number) => {
       const p = Math.min(1, (t - start) / d);
-      // easeOutCubic
-      const e = 1 - Math.pow(1 - p, 3);
+      const e = 1 - Math.pow(1 - p, 3); // easeOutCubic
       setDisplay(from + (value - from) * e);
       if (p < 1) raf.current = requestAnimationFrame(tick);
     };
     raf.current = requestAnimationFrame(tick);
-    return () => { if (raf.current) cancelAnimationFrame(raf.current); };
+    return () => {
+      if (raf.current) cancelAnimationFrame(raf.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return display;
@@ -104,10 +114,15 @@ export default function Page() {
   // Premium: animate displayed numbers
   const tDirty = useTweenedNumber(dirtyMoney);
   const tClean = useTweenedNumber(cleanMoney);
-  const tBank  = useTweenedNumber(bankBalance);
+  const tBank = useTweenedNumber(bankBalance);
 
   /** SETTINGS (intervale întregi) */
-  const [settings, setSettings] = useState<Settings>({ bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 });
+  const [settings, setSettings] = useState<Settings>({
+    bursaMin: 29,
+    bursaMax: 32,
+    cryptoMin: 20,
+    cryptoMax: 40,
+  });
   useEffect(() => {
     setSettings(loadSettings());
   }, []);
@@ -125,7 +140,7 @@ export default function Page() {
 
   // pierdere aleasă RANDOM ÎNTREAGĂ pe sesiune (ex. 31%) — salvată și ca fracție pentru calcule
   const chosenLossPctRef = useRef<number>(0); // întreg %
-  const lossFixedRef = useRef<number>(0);     // fracție 0..1
+  const lossFixedRef = useRef<number>(0); // fracție 0..1
   const processedFracRef = useRef<number>(0);
 
   // timer (resume corect)
@@ -149,14 +164,25 @@ export default function Page() {
     dirtyReturn: number;
     feeTransfer: number;
     feeDirtyReturn?: number;
-  }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+  }>({
+    visible: false,
+    mode: "FINAL",
+    cleanAmount: 0,
+    dirtyReturn: 0,
+    feeTransfer: 0,
+    feeDirtyReturn: 0,
+  });
 
   // PREVINE MULTI-CLICK în pop-up
   const [modalBusy, setModalBusy] = useState<boolean>(false);
 
   /** UTILS */
   const fmt = (n: number) =>
-    n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n.toFixed(2);
+    n >= 1_000_000
+      ? `${(n / 1_000_000).toFixed(2)}M`
+      : n >= 1000
+      ? `${Math.round(n / 1000)}k`
+      : n.toFixed(2);
 
   /** Intervalele curente */
   const rangeFor = (m: Market) =>
@@ -206,11 +232,12 @@ export default function Page() {
 
     const pad = 14;
     const plotW = W - pad * 2;
-    thet const candleW = Math.max(3, Math.min(16, plotW / Math.max(25, candles.length)));
+    const candleW = Math.max(3, Math.min(16, plotW / Math.max(25, candles.length)));
     const gap = 2;
 
     const valToY = (v: number) => {
-      const min = 60, max = 100;
+      const min = 60,
+        max = 100;
       const p = (v - min) / (max - min);
       return H - p * H;
     };
@@ -239,7 +266,7 @@ export default function Page() {
       ctx.strokeRect(x, top, candleW, height);
     });
 
-    // progress (menținem și în canvas pt. continuitate)
+    // progress (rămâne și în canvas pentru continuitate)
     ctx.fillStyle = "rgba(255,255,255,0.06)";
     ctx.fillRect(0, H - 6, (W * progressPct) / 100, 6);
   };
@@ -254,7 +281,8 @@ export default function Page() {
     if (!isRunning) return;
 
     const totalMs = daySeconds * 1000;
-    baseStartMsRef.current = performance.now() - processedFracRef.current * totalMs;
+    baseStartMsRef.current =
+      performance.now() - processedFracRef.current * totalMs;
 
     const tick = () => {
       const now = performance.now();
@@ -266,7 +294,11 @@ export default function Page() {
 
       // candles „însuflețite”
       if (!candles.length || Math.random() < 0.7) {
-        setCandles((prev) => [...prev, nextCandle(prev[prev.length - 1] || null, market)].slice(-160));
+        setCandles((prev) =>
+          [...prev, nextCandle(prev[prev.length - 1] || null, market)].slice(
+            -160
+          )
+        );
       }
 
       if (frac < 1 && isRunning) {
@@ -298,7 +330,9 @@ export default function Page() {
     chosenLossPctRef.current = chosen;
     lossFixedRef.current = chosen / 100;
 
-    setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
+    setHash(
+      uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2)
+    );
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
     processedFracRef.current = 0;
 
@@ -311,7 +345,9 @@ export default function Page() {
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Pierdere sesiune: ${chosen}%.`,
+      note: `Start procesare ${market} — reținut $${fmt(
+        amount
+      )} din Murdari. Pierdere sesiune: ${chosen}%.`,
     });
   };
 
@@ -321,9 +357,9 @@ export default function Page() {
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
-    const dirtyReturn = unprocessed * 0.96;      // după -4%
-    const feeDirtyReturn = unprocessed * 0.04;   // pierderea pe murdar
-    const feeTransfer = cleanProcessed * 0.04;   // dacă alegi bancă
+    const dirtyReturn = unprocessed * 0.96; // după -4%
+    const feeDirtyReturn = unprocessed * 0.04; // pierderea pe murdar
+    const feeTransfer = cleanProcessed * 0.04; // dacă alegi bancă
 
     setPayoutModal({
       visible: true,
@@ -369,7 +405,14 @@ export default function Page() {
 
   /** PAYOUT HANDLERS */
   const finishAndClose = () => {
-    setPayoutModal({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
+    setPayoutModal({
+      visible: false,
+      mode: "FINAL",
+      cleanAmount: 0,
+      dirtyReturn: 0,
+      feeTransfer: 0,
+      feeDirtyReturn: 0,
+    });
     setModalBusy(false);
   };
 
@@ -410,7 +453,9 @@ export default function Page() {
         type: "DIRTY_RETURN",
         market,
         amountDirty: dirtyReturn,
-        note: `Early return murdar — pierdere fee 4%: $${fmt((amount - amount * (processedFracRef.current)) * 0.04)}.`,
+        note: `Early return murdar — pierdere fee 4%: $${fmt(
+          (amount - amount * processedFracRef.current) * 0.04
+        )}.`,
       });
       finishAndClose();
       resetSession();
@@ -433,12 +478,15 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Final 100% → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
+        note: `Final 100% → Transfer Bancar: net $${fmt(
+          net
+        )} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
       finishAndClose();
       resetSession();
     } else {
-      const feeDirtyReturn = (amount - amount * processedFracRef.current) * 0.04;
+      const feeDirtyReturn =
+        (amount - amount * processedFracRef.current) * 0.04;
       setBankBalance((b) => b + net);
       setDirtyMoney((d) => d + dirtyReturn);
       pushTx({
@@ -447,7 +495,9 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Early → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
+        note: `Early → Transfer Bancar: net $${fmt(
+          net
+        )} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
       });
       pushTx({
         id: uuidv4(),
@@ -455,7 +505,9 @@ export default function Page() {
         type: "DIRTY_RETURN",
         market,
         amountDirty: dirtyReturn,
-        note: `Early return murdar — pierdere fee 4%: $${fmt(feeDirtyReturn)}.`,
+        note: `Early return murdar — pierdere fee 4%: $${fmt(
+          feeDirtyReturn
+        )}.`,
       });
       finishAndClose();
       resetSession();
@@ -501,17 +553,20 @@ export default function Page() {
   const runSimulation = () => {
     const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
     const { min, max } = rangeFor(simMarket);
-    const a = Math.min(min, max), b = Math.max(min, max);
+    const a = Math.min(min, max),
+      b = Math.max(min, max);
 
     const rows: SimRow[] = new Array(runs);
 
     let total = 0;
     let lossSum = 0;
-    let minVal = Infinity, maxVal = -Infinity;
-    let minLoss = Infinity, maxLoss = -Infinity;
+    let minVal = Infinity,
+      maxVal = -Infinity;
+    let minLoss = Infinity,
+      maxLoss = -Infinity;
 
     for (let i = 0; i < runs; i++) {
-      const lossPct = randInt(a, b);            // PROCENT ÎNTREG
+      const lossPct = randInt(a, b); // PROCENT ÎNTREG
       const clean = simAmount * (1 - lossPct / 100);
       rows[i] = { clean, lossPct };
       total += clean;
@@ -570,14 +625,24 @@ export default function Page() {
       {/* Header minimal */}
       <header style={styles.header} className="ui-card header-glow gradient-border">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={styles.logo} className="logo-pulse">¥</div>
-          <div style={{ fontWeight: 800, color: "#a7f3d0", fontSize: 20 }}>Stifyy Trading</div>
+          <div style={styles.logo} className="logo-pulse">
+            ¥
+          </div>
+          <div style={{ fontWeight: 800, color: "#a7f3d0", fontSize: 20 }}>
+            Stifyy Trading
+          </div>
         </div>
 
         <div style={styles.wallet}>
-          <div style={{ color: "#f87171" }}>Murdari: <b>${fmt(tDirty)}</b></div>
-          <div style={{ color: "#34d399" }}>Curăți: <b>${fmt(tClean)}</b></div>
-          <div style={{ color: "#60a5fa" }}>Banca: <b>${fmt(tBank)}</b></div>
+          <div style={{ color: "#f87171" }}>
+            Murdari: <b>${fmt(tDirty)}</b>
+          </div>
+          <div style={{ color: "#34d399" }}>
+            Curăți: <b>${fmt(tClean)}</b>
+          </div>
+          <div style={{ color: "#60a5fa" }}>
+            Banca: <b>${fmt(tBank)}</b>
+          </div>
         </div>
       </header>
 
@@ -610,14 +675,24 @@ export default function Page() {
         <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
           {/* Controls */}
           <div style={styles.controlsRow}>
-            <label style={styles.label}>Piață
-              <select value={market} onChange={(e) => setMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
-                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
+            <label style={styles.label}>
+              Piață
+              <select
+                value={market}
+                onChange={(e) => setMarket(e.target.value as Market)}
+                style={styles.input}
+              >
+                <option value="CRYPTO">
+                  CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)
+                </option>
+                <option value="BURSA">
+                  BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)
+                </option>
               </select>
             </label>
 
-            <label style={styles.label}>Suma (murdar)
+            <label style={styles.label}>
+              Suma (murdar)
               <input
                 type="number"
                 min={1000}
@@ -628,8 +703,13 @@ export default function Page() {
               />
             </label>
 
-            <label style={styles.label}>1 zi =
-              <select value={daySeconds} onChange={(e) => setDaySeconds(Number(e.target.value))} style={styles.input}>
+            <label style={styles.label}>
+              1 zi =
+              <select
+                value={daySeconds}
+                onChange={(e) => setDaySeconds(Number(e.target.value))}
+                style={styles.input}
+              >
                 <option value={10}>10s</option>
                 <option value={30}>30s</option>
                 <option value={60}>60s</option>
@@ -665,7 +745,13 @@ export default function Page() {
 
           {/* Hash */}
           <div style={{ marginTop: 6, color: "#94a3b8", fontSize: 12 }}>
-            {hash ? <>seed: <span style={{ fontFamily: "monospace" }}>{hash.slice(0, 18)}...</span></> : "—"}
+            {hash ? (
+              <>
+                seed: <span style={{ fontFamily: "monospace" }}>{hash.slice(0, 18)}...</span>
+              </>
+            ) : (
+              "—"
+            )}
           </div>
 
           {/* Chart + Panel */}
@@ -685,11 +771,19 @@ export default function Page() {
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
-                  <>Pierdere sesiune: <b style={{ color: "#34d399" }}>{chosenLossPctRef.current}%</b></>
+                  <>
+                    Pierdere sesiune: <b style={{ color: "#34d399" }}>{chosenLossPctRef.current}%</b>
+                  </>
                 ) : (
-                  <>Interval: <b style={{ color: "#34d399" }}>
-                    {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
-                  </b></>
+                  <>
+                    Interval:{" "}
+                    <b style={{ color: "#34d399" }}>
+                      {market === "BURSA"
+                        ? `${settings.bursaMin}–${settings.bursaMax}`
+                        : `${settings.cryptoMin}–${settings.cryptoMax}`}
+                      %
+                    </b>
+                  </>
                 )}
               </div>
             </div>
@@ -697,9 +791,11 @@ export default function Page() {
             <SessionPanel
               amount={amount}
               processedFrac={processedFracRef.current}
-              currentLoss={lossFixedRef.current || (rangeFor(market).min/100)}
+              currentLoss={lossFixedRef.current || rangeFor(market).min / 100}
               fmt={fmt}
-              lossPctInteger={chosenLossPctRef.current || Math.min(...Object.values(rangeFor(market)))}
+              lossPctInteger={
+                chosenLossPctRef.current || Math.min(...Object.values(rangeFor(market)))
+              }
             />
           </div>
 
@@ -720,9 +816,15 @@ export default function Page() {
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <div style={{ fontSize: 14, color: "#fff" }}>
-                        {tx.amountClean ? `$${fmt(tx.amountClean)}` : tx.amountDirty ? `$${fmt(tx.amountDirty)}` : ""}
+                        {tx.amountClean
+                          ? `$${fmt(tx.amountClean)}`
+                          : tx.amountDirty
+                          ? `$${fmt(tx.amountDirty)}`
+                          : ""}
                       </div>
-                      <div style={{ fontSize: 11, color: "#94a3b8" }}>{new Date(tx.ts).toLocaleTimeString()}</div>
+                      <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                        {new Date(tx.ts).toLocaleTimeString()}
+                      </div>
                     </div>
                   </div>
                 ))
@@ -733,30 +835,76 @@ export default function Page() {
       ) : tab === "SIMULARE" ? (
         <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
           <div style={styles.controlsRow}>
-            <label style={styles.label}>Piață
-              <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
-                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
+            <label style={styles.label}>
+              Piață
+              <select
+                value={simMarket}
+                onChange={(e) => setSimMarket(e.target.value as Market)}
+                style={{ ...styles.input }}
+              >
+                <option value="CRYPTO">
+                  CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)
+                </option>
+                <option value="BURSA">
+                  BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)
+                </option>
               </select>
             </label>
-            <label style={styles.label}>Suma per simulare
-              <input type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} style={{ ...styles.input, width: 160 }} />
+            <label style={styles.label}>
+              Suma per simulare
+              <input
+                type="number"
+                value={simAmount}
+                onChange={(e) => setSimAmount(Number(e.target.value))}
+                style={{ ...styles.input, width: 160 }}
+              />
             </label>
-            <label style={styles.label}>Număr simulări
-              <input type="number" value={simRuns} min={1} max={100001} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
+            <label style={styles.label}>
+              Număr simulări
+              <input
+                type="number"
+                value={simRuns}
+                min={1}
+                max={100001}
+                onChange={(e) => setSimRuns(Number(e.target.value))}
+                style={{ ...styles.input, width: 130 }}
+              />
             </label>
-            <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }} className="ui-btn ui-pressable">Rulează</button>
+            <button
+              onClick={runSimulation}
+              style={{ ...styles.btn, background: "#0ea5a4" }}
+              className="ui-btn ui-pressable"
+            >
+              Rulează
+            </button>
           </div>
 
           {simStats && (
             <div style={styles.simStats}>
-              <div>Total curat: <b>${fmt(simStats.total)}</b></div>
-              <div>Medie/simulare: <b>${fmt(simStats.avg)}</b></div>
-              <div>Min: <b>${fmt(simStats.min)}</b></div>
-              <div>Max: <b>${fmt(simStats.max)}</b></div>
-              <div>| Pierdere medie: <b>{Math.round(simStats.avgLossPct)}%</b></div>
-              <div>Range: <b>{Math.round(simStats.minLossPct)}–{Math.round(simStats.maxLossPct)}%</b></div>
-              <div>| Rulari: <b>{simStats.count.toLocaleString()}</b></div>
+              <div>
+                Total curat: <b>${fmt(simStats.total)}</b>
+              </div>
+              <div>
+                Medie/simulare: <b>${fmt(simStats.avg)}</b>
+              </div>
+              <div>
+                Min: <b>${fmt(simStats.min)}</b>
+              </div>
+              <div>
+                Max: <b>${fmt(simStats.max)}</b>
+              </div>
+              <div>
+                | Pierdere medie: <b>{Math.round(simStats.avgLossPct)}%</b>
+              </div>
+              <div>
+                Range:{" "}
+                <b>
+                  {Math.round(simStats.minLossPct)}–{Math.round(simStats.maxLossPct)}%
+                </b>
+              </div>
+              <div>
+                | Rulari: <b>{simStats.count.toLocaleString()}</b>
+              </div>
             </div>
           )}
 
@@ -765,7 +913,14 @@ export default function Page() {
               <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
                 Rezultate (descrescător după curat)
               </div>
-              <div style={{ maxHeight: 480, overflow: "auto", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8 }}>
+              <div
+                style={{
+                  maxHeight: 480,
+                  overflow: "auto",
+                  border: "1px solid rgba(255,255,255,0.06)",
+                  borderRadius: 8,
+                }}
+              >
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: "#0b1a3a", color: "#cbd5e1" }}>
@@ -791,8 +946,16 @@ export default function Page() {
       ) : (
         /* SETTINGS — intervale întregi */
         <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
-          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje (intervale, fără zecimale)</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>
+            Setări — Procentaje (intervale, fără zecimale)
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))",
+              gap: 12,
+            }}
+          >
             <div style={styles.settingsBox}>
               <div style={styles.settingsLabel}>BURSĂ — interval (%)</div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -801,10 +964,12 @@ export default function Page() {
                   min={0}
                   max={100}
                   value={settings.bursaMin}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, bursaMin: v > s.bursaMax ? s.bursaMax : v };
-                  })}
+                  onChange={(e) =>
+                    setSettings((s) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...s, bursaMin: v > s.bursaMax ? s.bursaMax : v };
+                    })
+                  }
                   style={{ ...styles.input, width: "100%" }}
                 />
                 <input
@@ -812,14 +977,18 @@ export default function Page() {
                   min={0}
                   max={100}
                   value={settings.bursaMax}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, bursaMax: v < s.bursaMin ? s.bursaMin : v };
-                  })}
+                  onChange={(e) =>
+                    setSettings((s) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...s, bursaMax: v < s.bursaMin ? s.bursaMin : v };
+                    })
+                  }
                   style={{ ...styles.input, width: "100%" }}
                 />
               </div>
-              <div style={styles.hint}>Se alege aleator un <b>întreg</b> între aceste valori la Start.</div>
+              <div style={styles.hint}>
+                Se alege aleator un <b>întreg</b> între aceste valori la Start.
+              </div>
             </div>
             <div style={styles.settingsBox}>
               <div style={styles.settingsLabel}>CRYPTO — interval (%)</div>
@@ -829,10 +998,12 @@ export default function Page() {
                   min={0}
                   max={100}
                   value={settings.cryptoMin}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, cryptoMin: v > s.cryptoMax ? s.cryptoMax : v };
-                  })}
+                  onChange={(e) =>
+                    setSettings((s) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...s, cryptoMin: v > s.cryptoMax ? s.cryptoMax : v };
+                    })
+                  }
                   style={{ ...styles.input, width: "100%" }}
                 />
                 <input
@@ -840,10 +1011,12 @@ export default function Page() {
                   min={0}
                   max={100}
                   value={settings.cryptoMax}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, cryptoMax: v < s.cryptoMin ? s.cryptoMin : v };
-                  })}
+                  onChange={(e) =>
+                    setSettings((s) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...s, cryptoMax: v < s.cryptoMin ? s.cryptoMin : v };
+                    })
+                  }
                   style={{ ...styles.input, width: "100%" }}
                 />
               </div>
@@ -853,7 +1026,10 @@ export default function Page() {
 
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
             <button
-              onClick={() => { saveSettings(settings); alert("Setări salvate ✅"); }}
+              onClick={() => {
+                saveSettings(settings);
+                alert("Setări salvate ✅");
+              }}
               style={{ ...styles.btn, background: "#0ea5a4" }}
               className="ui-btn ui-pressable"
             >
@@ -862,7 +1038,8 @@ export default function Page() {
             <button
               onClick={() => {
                 const def = { bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 };
-                setSettings(def); saveSettings(def);
+                setSettings(def);
+                saveSettings(def);
               }}
               style={{ ...styles.btn, background: "#374151" }}
               className="ui-btn ui-pressable"
@@ -891,10 +1068,15 @@ export default function Page() {
                 </div>
                 <div style={{ ...styles.modalBox }}>
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Dacă alegi Transfer Bancar:</div>
-                  <div>Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b></div>
-                  <div>Vei primi în bancă: <b style={{ color: "#34d399" }}>
-                    ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
-                  </b></div>
+                  <div>
+                    Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b>
+                  </div>
+                  <div>
+                    Vei primi în bancă:{" "}
+                    <b style={{ color: "#34d399" }}>
+                      ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
+                    </b>
+                  </div>
                 </div>
               </>
             ) : (
@@ -907,12 +1089,14 @@ export default function Page() {
                 </div>
                 <div style={{ ...styles.modalBox, marginTop: 8 }}>
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Pierderi asociate:</div>
-                  <div>Taxă early pe murdar neprocesat (4%): <b style={{ color: "#f87171" }}>
-                    ${fmt(payoutModal.feeDirtyReturn || 0)}
-                  </b></div>
-                  <div>Taxă transfer (4%, dacă alegi Bancă): <b style={{ color: "#f87171" }}>
-                    ${fmt(payoutModal.feeTransfer)}
-                  </b></div>
+                  <div>
+                    Taxă early pe murdar neprocesat (4%):{" "}
+                    <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeDirtyReturn || 0)}</b>
+                  </div>
+                  <div>
+                    Taxă transfer (4%, dacă alegi Bancă):{" "}
+                    <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b>
+                  </div>
                 </div>
               </>
             )}
@@ -922,13 +1106,36 @@ export default function Page() {
             </div>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button onClick={handlePayoutCash} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#16a34aaa" : "#16a34a", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
+              <button
+                onClick={handlePayoutCash}
+                disabled={modalBusy}
+                style={{
+                  ...styles.btn,
+                  background: modalBusy ? "#16a34aaa" : "#16a34a",
+                  pointerEvents: modalBusy ? "none" : "auto",
+                }}
+                className="ui-btn ui-pressable"
+              >
                 Cash
               </button>
-              <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
+              <button
+                onClick={handlePayoutBank}
+                disabled={modalBusy}
+                style={{
+                  ...styles.btn,
+                  background: modalBusy ? "#0ea5a4aa" : "#0ea5a4",
+                  pointerEvents: modalBusy ? "none" : "auto",
+                }}
+                className="ui-btn ui-pressable"
+              >
                 Transfer Bancar (−4%)
               </button>
-              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }} className="ui-btn ui-pressable">
+              <button
+                onClick={handlePayoutCancel}
+                disabled={modalBusy}
+                style={{ ...styles.btn, background: "#374151" }}
+                className="ui-btn ui-pressable"
+              >
                 Anulează
               </button>
             </div>
@@ -979,7 +1186,10 @@ function SessionPanel({
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
       <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Pierdere sesiune: <b style={{ color: "#34d399" }}>{Math.round((currentLoss * 100)) || lossPctInteger}%</b>
+        Pierdere sesiune:{" "}
+        <b style={{ color: "#34d399" }}>
+          {Math.round(currentLoss * 100) || lossPctInteger}%
+        </b>
       </div>
     </div>
   );
@@ -989,7 +1199,9 @@ function Row({ k, v, accent }: { k: string; v: string; accent?: "green" | "red" 
   return (
     <div style={styles.row}>
       <span style={{ color: "#cbd5e1" }}>{k}</span>
-      <b style={{ color: accent === "green" ? "#34d399" : accent === "red" ? "#f87171" : "#fff" }}>{v}</b>
+      <b style={{ color: accent === "green" ? "#34d399" : accent === "red" ? "#f87171" : "#fff" }}>
+        {v}
+      </b>
     </div>
   );
 }
@@ -1005,7 +1217,8 @@ const styles: Record<string, React.CSSProperties> = {
     background: "#020617",
     color: "white",
     padding: 12,
-    fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
+    fontFamily:
+      "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
     display: "flex",
     flexDirection: "column",
     gap: 10,
