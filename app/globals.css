@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme tokens */
 :root {
   --bg: #020617;
   --card: #071029;
@@ -18,6 +19,7 @@
   --my: 50%;
 }
 
+/* Subtle global transitions (disable per-component if needed) */
 * {
   transition: all 0.2s ease-in-out;
 }
@@ -26,6 +28,8 @@ body {
   @apply text-white;
   background: var(--bg);
 }
+
+/* ---------- BACKGROUND LAYERS ---------- */
 
 /* Aurora background */
 .aurora {
@@ -81,22 +85,34 @@ body {
   pointer-events: none;
   z-index: -1;
   border-radius: 50%;
-  background: radial-gradient(closest-side at var(--mx) var(--my),
-    rgba(99,102,241,0.18), rgba(14,165,233,0.10) 35%, transparent 70%);
+  background: radial-gradient(
+    closest-side at var(--mx) var(--my),
+    rgba(99,102,241,0.18),
+    rgba(14,165,233,0.10) 35%,
+    transparent 70%
+  );
   filter: blur(36px);
   transform: translate(-50%, -50%);
 }
 
-/* Subtle mount animations */
-.animate-fade-in { animation: fadeIn 500ms ease-out both; }
-.animate-fade-in-slow { animation: fadeIn 800ms ease-out both; }
+/* ---------- APPEAR ANIMATIONS ---------- */
+
+.animate-fade-in {
+  animation: fadeIn 500ms ease-out both;
+}
+.animate-fade-in-slow {
+  animation: fadeIn 800ms ease-out both;
+}
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Card surfaces + gradient border */
+/* ---------- SURFACES / CARDS ---------- */
+
 .ui-card {
+  /* Fallback + enhanced mix when supported */
+  background: var(--card);
   background: color-mix(in oklab, var(--card) 94%, black 6%);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -104,29 +120,44 @@ body {
   backdrop-filter: blur(6px);
   position: relative;
 }
+
+/* Gradient border overlay (non-blocking for inputs) */
 .ui-card.gradient-border::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(99,102,241,0.35), rgba(20,184,166,0.35), rgba(14,165,233,0.35));
+  background: linear-gradient(
+    135deg,
+    rgba(99,102,241,0.35),
+    rgba(20,184,166,0.35),
+    rgba(14,165,233,0.35)
+  );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
           mask-composite: exclude;
+  pointer-events: none; /* Important: don't block inputs inside card */
 }
+
 .header-glow {
   box-shadow:
     0 10px 30px rgba(0,0,0,0.35),
     inset 0 1px 0 rgba(255,255,255,0.03);
 }
 
-/* Pressable touches */
-.ui-pressable { transform: translateZ(0); }
-.ui-pressable:hover { transform: translateY(-1px); filter: brightness(1.03); }
-.ui-pressable:active { transform: translateY(0) scale(0.985); }
+/* ---------- INTERACTIONS ---------- */
 
-/* Buttons with gradient + shine */
+.ui-pressable { transform: translateZ(0); }
+.ui-pressable:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+.ui-pressable:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Primary buttons with gradient + shine */
 .ui-btn {
   position: relative;
   overflow: hidden;
@@ -140,7 +171,8 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(120deg, rgba(255,255,255,0.12), transparent 40%, rgba(255,255,255,0.12) 60%, transparent 100%);
+  background:
+    linear-gradient(120deg, rgba(255,255,255,0.12), transparent 40%, rgba(255,255,255,0.12) 60%, transparent 100%);
   background-size: 200% 100%;
   transform: translateX(-30%);
   opacity: 0;
@@ -149,8 +181,10 @@ body {
 }
 .ui-btn:hover::after { opacity: 1; transform: translateX(10%); }
 
-/* Tabs with active indicator */
+/* ---------- TABS ---------- */
+
 .tabs { position: relative; }
+
 .tab-btn {
   position: relative;
   border: 1px solid var(--border);
@@ -172,14 +206,21 @@ body {
   bottom: 6px;
   height: 2px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(99,102,241,0.0), rgba(99,102,241,0.55), rgba(20,184,166,0.55), rgba(99,102,241,0.0));
+  background: linear-gradient(
+    90deg,
+    rgba(99,102,241,0.0),
+    rgba(99,102,241,0.55),
+    rgba(20,184,166,0.55),
+    rgba(99,102,241,0.0)
+  );
   transform: scaleX(0);
   transition: transform .25s ease;
   transform-origin: 50% 50%;
 }
 .tab-btn.is-active::after { transform: scaleX(1); }
 
-/* Chart shell + glow canvas */
+/* ---------- CHART WRAPPER ---------- */
+
 .chart-shell {
   background: var(--panel);
   border: 1px solid rgba(255,255,255,0.04);
@@ -192,7 +233,8 @@ body {
   border-radius: 8px;
 }
 
-/* Progress bar: transform-based scaling for frame-accurate sync */
+/* ---------- PROGRESS BAR (frame-accurate) ---------- */
+
 .progress-rail {
   position: relative;
   height: 6px;
@@ -201,6 +243,8 @@ body {
   overflow: hidden;
   margin-top: 10px;
 }
+
+/* Use transform scaleX instead of width to avoid lag from global transition */
 .progress-glow {
   width: 100%;
   height: 100%;
@@ -208,11 +252,16 @@ body {
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
-  /* disable inherited global transitions to avoid lag/desync */
-  transition: none !important;
+  transition: none !important; /* override global transitions */
 
   background-image:
-    linear-gradient(90deg, rgba(52,211,153,0.0), rgba(52,211,153,0.8), rgba(99,102,241,0.8), rgba(14,165,233,0.8), rgba(52,211,153,0.0)),
+    linear-gradient(90deg,
+      rgba(52,211,153,0.0),
+      rgba(52,211,153,0.8),
+      rgba(99,102,241,0.8),
+      rgba(14,165,233,0.8),
+      rgba(52,211,153,0.0)
+    ),
     repeating-linear-gradient(135deg, rgba(255,255,255,0.12) 0 8px, transparent 8px 16px);
   background-size: 200% 100%, auto;
   animation: progressShine 2s linear infinite;
@@ -223,31 +272,37 @@ body {
   to   { background-position: 200% 0, 0 0; }
 }
 
-/* Modal transitions */
-.modal-backdrop { animation: fadeBg .25s ease both; }
+/* ---------- MODALS ---------- */
+
+.modal-backdrop {
+  animation: fadeBg .25s ease both;
+}
 @keyframes fadeBg {
   from { background: rgba(0,0,0,0.0); }
   to   { background: rgba(0,0,0,0.55); }
 }
-.modal-card-pop { animation: popIn .25s ease both; }
+.modal-card-pop {
+  animation: popIn .25s ease both;
+}
 @keyframes popIn {
   from { transform: translateY(8px) scale(0.98); opacity: 0; }
   to   { transform: translateY(0) scale(1); opacity: 1; }
 }
 
-/* Panel elevation */
+/* ---------- ELEVATION / LISTS ---------- */
+
 .panel-elevated {
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.02), 0 10px 24px rgba(0,0,0,0.35);
 }
 
-/* Transactions row hover */
 .tx-row {
   transition: background-color .15s ease, transform .15s ease;
   border-bottom: 1px solid rgba(255,255,255,0.04);
 }
 .tx-row:hover { background: rgba(99,102,241,0.06); }
 
-/* Logo pulse */
+/* ---------- LOGO ---------- */
+
 .logo-pulse {
   animation: logoPulse 2.4s ease-in-out infinite;
   box-shadow: 0 8px 20px rgba(16,185,129,0.18), inset 0 1px 0 rgba(255,255,255,0.2);
@@ -257,7 +312,8 @@ body {
   50%     { transform: scale(1.03); }
 }
 
-/* Respect reduced motion */
+/* ---------- ACCESSIBILITY ---------- */
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
