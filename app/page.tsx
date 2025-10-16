@@ -40,6 +40,31 @@ const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const randInt = (min: number, max: number) =>
   Math.floor(Math.random() * (max - min + 1)) + min;
 
+/** Tweened numbers for premium feel */
+function useTweenedNumber(value: number, duration = 450) {
+  const [display, setDisplay] = useState(value);
+  const raf = useRef<number | null>(null);
+  useEffect(() => {
+    const reduce = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) { setDisplay(value); return; }
+    const start = performance.now();
+    const from = display;
+    if (Math.abs(value - from) < 0.5) { setDisplay(value); return; }
+    const d = Math.max(120, duration);
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / d);
+      // easeOutCubic
+      const e = 1 - Math.pow(1 - p, 3);
+      setDisplay(from + (value - from) * e);
+      if (p < 1) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => { if (raf.current) cancelAnimationFrame(raf.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return display;
+}
+
 const loadSettings = (): Settings => {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -75,6 +100,11 @@ export default function Page() {
   const [dirtyMoney, setDirtyMoney] = useState<number>(10_000_000);
   const [cleanMoney, setCleanMoney] = useState<number>(0);
   const [bankBalance, setBankBalance] = useState<number>(0);
+
+  // Premium: animate displayed numbers
+  const tDirty = useTweenedNumber(dirtyMoney);
+  const tClean = useTweenedNumber(cleanMoney);
+  const tBank  = useTweenedNumber(bankBalance);
 
   /** SETTINGS (intervale întregi) */
   const [settings, setSettings] = useState<Settings>({ bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 });
@@ -176,7 +206,7 @@ export default function Page() {
 
     const pad = 14;
     const plotW = W - pad * 2;
-    const candleW = Math.max(3, Math.min(16, plotW / Math.max(25, candles.length)));
+    thet const candleW = Math.max(3, Math.min(16, plotW / Math.max(25, candles.length)));
     const gap = 2;
 
     const valToY = (v: number) => {
@@ -209,7 +239,7 @@ export default function Page() {
       ctx.strokeRect(x, top, candleW, height);
     });
 
-    // progress (rămâne și în canvas pentru continuitate)
+    // progress (menținem și în canvas pt. continuitate)
     ctx.fillStyle = "rgba(255,255,255,0.06)";
     ctx.fillRect(0, H - 6, (W * progressPct) / 100, 6);
   };
@@ -515,25 +545,44 @@ export default function Page() {
     };
   }, []);
 
+  /** Spotlight mouse move -> CSS vars */
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const onMouseMove = (e: React.MouseEvent) => {
+    const el = rootRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    el.style.setProperty("--mx", `${x}px`);
+    el.style.setProperty("--my", `${y}px`);
+  };
+
   /** RENDER */
   return (
-    <div style={styles.page} className="aurora animate-fade-in">
+    <div
+      ref={rootRef}
+      onMouseMove={onMouseMove}
+      style={styles.page}
+      className="aurora has-spotlight animate-fade-in"
+    >
+      <div className="ui-noise" />
+
       {/* Header minimal */}
-      <header style={styles.header} className="ui-card header-glow">
+      <header style={styles.header} className="ui-card header-glow gradient-border">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={styles.logo} className="logo-pulse">¥</div>
           <div style={{ fontWeight: 800, color: "#a7f3d0", fontSize: 20 }}>Stifyy Trading</div>
         </div>
 
         <div style={styles.wallet}>
-          <div style={{ color: "#f87171" }}>Murdari: <b>${fmt(dirtyMoney)}</b></div>
-          <div style={{ color: "#34d399" }}>Curăți: <b>${fmt(cleanMoney)}</b></div>
-          <div style={{ color: "#60a5fa" }}>Banca: <b>${fmt(bankBalance)}</b></div>
+          <div style={{ color: "#f87171" }}>Murdari: <b>${fmt(tDirty)}</b></div>
+          <div style={{ color: "#34d399" }}>Curăți: <b>${fmt(tClean)}</b></div>
+          <div style={{ color: "#60a5fa" }}>Banca: <b>${fmt(tBank)}</b></div>
         </div>
       </header>
 
       {/* Tabs */}
-      <div style={styles.tabs} className="ui-card tabs">
+      <div style={styles.tabs} className="ui-card tabs gradient-border">
         <button
           onClick={() => setTab("TRADING")}
           style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}
@@ -558,7 +607,7 @@ export default function Page() {
       </div>
 
       {tab === "TRADING" ? (
-        <main style={styles.card} className="ui-card animate-fade-in-slow">
+        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
           {/* Controls */}
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
@@ -682,7 +731,7 @@ export default function Page() {
           </div>
         </main>
       ) : tab === "SIMULARE" ? (
-        <main style={styles.card} className="ui-card animate-fade-in-slow">
+        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
@@ -741,7 +790,7 @@ export default function Page() {
         </main>
       ) : (
         /* SETTINGS — intervale întregi */
-        <main style={styles.card} className="ui-card animate-fade-in-slow">
+        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
           <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje (intervale, fără zecimale)</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
             <div style={styles.settingsBox}>
@@ -830,7 +879,7 @@ export default function Page() {
       {/* POP-UP payout */}
       {payoutModal.visible && (
         <div style={styles.modalBackdrop} className="modal-backdrop">
-          <div style={styles.modalCard} className="modal-card-pop">
+          <div style={styles.modalCard} className="modal-card-pop gradient-border ui-card">
             <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
               {payoutModal.mode === "FINAL" ? "Ai terminat spălarea" : "Ai întrerupt spălatul"}
             </div>
@@ -917,7 +966,7 @@ function SessionPanel({
   const profitOnProcessedNow = cleanNow - processedAmt;
 
   return (
-    <div style={styles.panel} className="panel-elevated">
+    <div style={styles.panel} className="panel-elevated ui-card gradient-border">
       <div style={styles.panelTitle}>Sesiune curentă</div>
       <Row k="Suma selectată" v={`$${fmt(amount)}`} />
       <Row k="Procesată" v={`$${fmt(processedAmt)}`} />
@@ -970,13 +1019,13 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 12,
+    padding: 12,
   },
   logo: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     background: "#10b981",
     display: "grid",
     placeItems: "center",
@@ -996,15 +1045,15 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 6,
   },
   tabBtn: {
     background: "transparent",
     border: "1px solid rgba(255,255,255,0.05)",
     color: "#cbd5e1",
-    padding: "8px 12px",
-    borderRadius: 8,
+    padding: "10px 12px",
+    borderRadius: 10,
     cursor: "pointer",
     fontWeight: 700,
     flex: 1,
@@ -1019,7 +1068,7 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: 1200,
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
   },
   controlsRow: {
@@ -1044,8 +1093,8 @@ const styles: Record<string, React.CSSProperties> = {
     outline: "none",
   },
   btn: {
-    padding: "8px 12px",
-    borderRadius: 8,
+    padding: "10px 14px",
+    borderRadius: 10,
     border: "none",
     color: "white",
     fontWeight: 800,
@@ -1054,13 +1103,13 @@ const styles: Record<string, React.CSSProperties> = {
   chartCard: {
     background: "#061021",
     border: "1px solid rgba(255,255,255,0.04)",
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 12,
+    padding: 12,
   },
   panel: {
     background: "#061021",
     border: "1px solid rgba(255,255,255,0.04)",
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
     fontSize: 14,
   },
@@ -1093,7 +1142,7 @@ const styles: Record<string, React.CSSProperties> = {
   settingsBox: {
     background: "#0a1631",
     border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 8,
+    borderRadius: 10,
     padding: 10,
   },
   settingsLabel: {
@@ -1115,7 +1164,7 @@ const styles: Record<string, React.CSSProperties> = {
     zIndex: 50,
   },
   modalCard: {
-    width: 460,
+    width: 480,
     background: "#071029",
     border: "1px solid rgba(255,255,255,0.08)",
     borderRadius: 12,
@@ -1128,7 +1177,7 @@ const styles: Record<string, React.CSSProperties> = {
   modalBox: {
     background: "#0a1631",
     border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 8,
+    borderRadius: 10,
     padding: 10,
     color: "#cbd5e1",
   },
