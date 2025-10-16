@@ -209,7 +209,7 @@ export default function Page() {
       ctx.strokeRect(x, top, candleW, height);
     });
 
-    // progress
+    // progress (rămâne și în canvas pentru continuitate)
     ctx.fillStyle = "rgba(255,255,255,0.06)";
     ctx.fillRect(0, H - 6, (W * progressPct) / 100, 6);
   };
@@ -517,11 +517,11 @@ export default function Page() {
 
   /** RENDER */
   return (
-    <div style={styles.page}>
+    <div style={styles.page} className="aurora animate-fade-in">
       {/* Header minimal */}
-      <header style={styles.header}>
+      <header style={styles.header} className="ui-card header-glow">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={styles.logo}>¥</div>
+          <div style={styles.logo} className="logo-pulse">¥</div>
           <div style={{ fontWeight: 800, color: "#a7f3d0", fontSize: 20 }}>Stifyy Trading</div>
         </div>
 
@@ -533,20 +533,32 @@ export default function Page() {
       </header>
 
       {/* Tabs */}
-      <div style={styles.tabs}>
-        <button onClick={() => setTab("TRADING")} style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}>
+      <div style={styles.tabs} className="ui-card tabs">
+        <button
+          onClick={() => setTab("TRADING")}
+          style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}
+          className={`tab-btn ui-pressable ${tab === "TRADING" ? "is-active" : ""}`}
+        >
           Trading
         </button>
-        <button onClick={() => setTab("SIMULARE")} style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}>
+        <button
+          onClick={() => setTab("SIMULARE")}
+          style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}
+          className={`tab-btn ui-pressable ${tab === "SIMULARE" ? "is-active" : ""}`}
+        >
           Simulare
         </button>
-        <button onClick={() => setTab("SETTINGS")} style={{ ...styles.tabBtn, ...(tab === "SETTINGS" ? styles.tabActive : {}) }}>
+        <button
+          onClick={() => setTab("SETTINGS")}
+          style={{ ...styles.tabBtn, ...(tab === "SETTINGS" ? styles.tabActive : {}) }}
+          className={`tab-btn ui-pressable ${tab === "SETTINGS" ? "is-active" : ""}`}
+        >
           Settings
         </button>
       </div>
 
       {tab === "TRADING" ? (
-        <main style={styles.card}>
+        <main style={styles.card} className="ui-card animate-fade-in-slow">
           {/* Controls */}
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
@@ -576,12 +588,30 @@ export default function Page() {
             </label>
 
             {!isRunning ? (
-              <button onClick={startProcess} style={{ ...styles.btn, background: "#16a34a" }}>Start</button>
+              <button
+                onClick={startProcess}
+                style={{ ...styles.btn, background: "#16a34a" }}
+                className="ui-btn ui-pressable"
+              >
+                Start
+              </button>
             ) : (
-              <button onClick={withdrawEarly} style={{ ...styles.btn, background: "#f59e0b" }}>Întrerupe & plătește</button>
+              <button
+                onClick={withdrawEarly}
+                style={{ ...styles.btn, background: "#f59e0b" }}
+                className="ui-btn ui-pressable"
+              >
+                Întrerupe & plătește
+              </button>
             )}
 
-            <button onClick={resetSession} style={{ ...styles.btn, background: "#ef4444" }}>Reset</button>
+            <button
+              onClick={resetSession}
+              style={{ ...styles.btn, background: "#ef4444" }}
+              className="ui-btn ui-pressable"
+            >
+              Reset
+            </button>
           </div>
 
           {/* Hash */}
@@ -591,8 +621,18 @@ export default function Page() {
 
           {/* Chart + Panel */}
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12, marginTop: 12 }}>
-            <div style={styles.chartCard}>
-              <canvas ref={canvasRef} width={900} height={380} style={{ width: "100%", height: 380, borderRadius: 8 }} />
+            <div className="chart-shell">
+              <canvas
+                ref={canvasRef}
+                width={900}
+                height={380}
+                style={{ width: "100%", height: 380, borderRadius: 8 }}
+                className="canvas-glow"
+              />
+              {/* Progress rail (vizual animat) */}
+              <div className="progress-rail">
+                <div className="progress-glow" style={{ width: `${progressPct}%` }} />
+              </div>
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
@@ -622,7 +662,7 @@ export default function Page() {
                 <div style={{ color: "#94a3b8" }}>Nu există tranzacții.</div>
               ) : (
                 transactions.map((tx) => (
-                  <div key={tx.id} style={styles.txRow}>
+                  <div key={tx.id} style={styles.txRow} className="tx-row">
                     <div>
                       <div style={{ fontSize: 13, color: "#e6edf3" }}>
                         {tx.type} {tx.market ? `· ${tx.market}` : ""}
@@ -642,7 +682,7 @@ export default function Page() {
           </div>
         </main>
       ) : tab === "SIMULARE" ? (
-        <main style={styles.card}>
+        <main style={styles.card} className="ui-card animate-fade-in-slow">
           <div style={styles.controlsRow}>
             <label style={styles.label}>Piață
               <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={styles.input}>
@@ -656,7 +696,7 @@ export default function Page() {
             <label style={styles.label}>Număr simulări
               <input type="number" value={simRuns} min={1} max={100001} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
             </label>
-            <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }}>Rulează</button>
+            <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }} className="ui-btn ui-pressable">Rulează</button>
           </div>
 
           {simStats && (
@@ -701,7 +741,7 @@ export default function Page() {
         </main>
       ) : (
         /* SETTINGS — intervale întregi */
-        <main style={styles.card}>
+        <main style={styles.card} className="ui-card animate-fade-in-slow">
           <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje (intervale, fără zecimale)</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
             <div style={styles.settingsBox}>
@@ -766,6 +806,7 @@ export default function Page() {
             <button
               onClick={() => { saveSettings(settings); alert("Setări salvate ✅"); }}
               style={{ ...styles.btn, background: "#0ea5a4" }}
+              className="ui-btn ui-pressable"
             >
               Salvează
             </button>
@@ -775,6 +816,7 @@ export default function Page() {
                 setSettings(def); saveSettings(def);
               }}
               style={{ ...styles.btn, background: "#374151" }}
+              className="ui-btn ui-pressable"
             >
               Reset la implicit
             </button>
@@ -787,8 +829,8 @@ export default function Page() {
 
       {/* POP-UP payout */}
       {payoutModal.visible && (
-        <div style={styles.modalBackdrop}>
-          <div style={styles.modalCard}>
+        <div style={styles.modalBackdrop} className="modal-backdrop">
+          <div style={styles.modalCard} className="modal-card-pop">
             <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
               {payoutModal.mode === "FINAL" ? "Ai terminat spălarea" : "Ai întrerupt spălatul"}
             </div>
@@ -831,13 +873,13 @@ export default function Page() {
             </div>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button onClick={handlePayoutCash} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#16a34aaa" : "#16a34a", pointerEvents: modalBusy ? "none" : "auto" }}>
+              <button onClick={handlePayoutCash} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#16a34aaa" : "#16a34a", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
                 Cash
               </button>
-              <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }}>
+              <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
                 Transfer Bancar (−4%)
               </button>
-              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }}>
+              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }} className="ui-btn ui-pressable">
                 Anulează
               </button>
             </div>
@@ -875,7 +917,7 @@ function SessionPanel({
   const profitOnProcessedNow = cleanNow - processedAmt;
 
   return (
-    <div style={styles.panel}>
+    <div style={styles.panel} className="panel-elevated">
       <div style={styles.panelTitle}>Sesiune curentă</div>
       <Row k="Suma selectată" v={`$${fmt(amount)}`} />
       <Row k="Procesată" v={`$${fmt(processedAmt)}`} />
