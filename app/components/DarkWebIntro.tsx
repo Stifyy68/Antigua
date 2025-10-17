@@ -280,8 +280,8 @@ export default function DarkWebIntro({
 
     // Scanning time over first 8: ~6s total (mișcare + hover)
     // Setăm per-hop aproximativ: move ~350ms + hover ~350ms.
-    const moveDur = 460;
-    const hoverDur = 480;
+    const moveDur = 760;
+    const hoverDur = 780;
 
     // Easing + curbură Bezier
     const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
