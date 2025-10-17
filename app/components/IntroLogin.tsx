@@ -3,20 +3,18 @@
 import React, { useEffect, useRef, useState } from "react";
 
 type IntroLoginProps = {
-  username?: string;            // default: "Stifyy Wade"
-  greetName?: string;           // default: "Mr Stifyy"
-  showOnce?: boolean;           // default: true (localStorage flag)
-  onFinish?: () => void;        // called when cinematic ends or skipped
-  forcePlay?: boolean;          // override (ex: for debugging)
-  storageKey?: string;          // default: "stifyy_intro_seen_v2"
+  username?: string;     // ex: "Stifyy Wade"
+  showOnce?: boolean;    // dacă vrei doar la prima vizită
+  onFinish?: () => void; // când se termină sau e skip
+  forcePlay?: boolean;   // forțează să ruleze (debug)
+  storageKey?: string;   // cheie localStorage
 };
 
 type Phase = "idle" | "typingUser" | "typingPass" | "connecting" | "verifying" | "granted" | "done";
 
 export default function IntroLogin({
   username = "Stifyy Wade",
-  greetName = "Mr Stifyy",
-  showOnce = true,
+  showOnce = false,
   onFinish,
   forcePlay = false,
   storageKey = "stifyy_intro_seen_v2",
@@ -29,18 +27,18 @@ export default function IntroLogin({
   const [caretInUser, setCaretInUser] = useState(true);
 
   const timers = useRef<number[]>([]);
-  const reduceMotion = typeof window !== "undefined" &&
+  const reduceMotion =
+    typeof window !== "undefined" &&
     "matchMedia" in window &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const cleanup = () => {
-    timers.current.forEach((id) => cancelAnimationFrame(id));
+  const clearAll = () => {
+    timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
   };
 
-  // Skip handler
   const skip = () => {
-    cleanup();
+    clearAll();
     setPhase("done");
     if (showOnce) {
       try { localStorage.setItem(storageKey, "1"); } catch {}
@@ -50,98 +48,91 @@ export default function IntroLogin({
   };
 
   useEffect(() => {
-    // One-shot gating
-    if (forcePlay) {
-      setActive(true);
-    } else if (showOnce) {
+    // Arată mereu (sau doar prima dată dacă vrei)
+    if (forcePlay) setActive(true);
+    else if (showOnce) {
       try {
         const seen = localStorage.getItem(storageKey) === "1";
-        if (seen) {
-          // If already seen, finish immediately (no overlay)
-          onFinish?.();
-          return;
-        }
-      } catch {}
-      setActive(true);
-    } else {
-      setActive(true);
-    }
-
-    // Keyboard skip
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "s" || e.key === "Enter" || e.key === "Escape") {
-        skip();
+        if (!seen) setActive(true);
+        else onFinish?.();
+      } catch {
+        setActive(true);
       }
+    } else setActive(true);
+
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === "s" || k === "enter" || k === "escape") skip();
     };
     window.addEventListener("keydown", onKey);
-
     return () => {
       window.removeEventListener("keydown", onKey);
-      cleanup();
+      clearAll();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Main cinematic
   useEffect(() => {
     if (!active) return;
 
     if (reduceMotion) {
-      // Minimal path for accessibility
       setTypedUser(username);
-      setPassLen(8);
+      setPassLen(10);
       setStatus("Access Granted");
       const id = window.setTimeout(() => skip(), 250);
       timers.current.push(id as unknown as number);
       return;
     }
 
+    // Timpi mai lungi (mai lent decât înainte)
+    const userMin = 140, userMax = 220; // ms / caracter nume
+    const passMin = 90,  passMax = 130; // ms / bullet parolă
+    const passTotal = 14;               // bullets parolă
+    const connectingDelay = 700;
+    const verifyingDelay  = 1500;       // lungește cu ~1.5s
+    const grantedHold     = 900;
+
     setPhase("typingUser");
     setCaretInUser(true);
 
-    const text = username;
+    const chars = Array.from(username ?? "");
     let i = 0;
 
     const typeUser = () => {
-      if (i < text.length) {
-        const jitter = 40 + Math.random() * 60; // 40–100ms
+      if (i < chars.length) {
+        const delay = userMin + Math.random() * (userMax - userMin);
         const id = window.setTimeout(() => {
-          // small human-like hiccup (one backspace once)
-          if (i === Math.floor(text.length * 0.6) && Math.random() < 0.65) {
-            setTypedUser((prev) => prev + text[i]);
-            i++;
-            const id2 = window.setTimeout(() => {
-              setTypedUser((prev) => prev.slice(0, -1));
-              const id3 = window.setTimeout(() => {
-                setTypedUser((prev) => prev + text[i - 1]);
-                typeUser();
-              }, 70);
-              timers.current.push(id3 as unknown as number);
-            }, 80);
-            timers.current.push(id2 as unknown as number);
-          } else {
-            setTypedUser((prev) => prev + text[i]);
-            i++;
-            typeUser();
-          }
-        }, jitter);
+          const ch = chars[i] ?? "";
+          setTypedUser((prev) => prev + ch); // niciodată "undefined"
+        }, delay);
         timers.current.push(id as unknown as number);
+
+        const idNext = window.setTimeout(() => {
+          i++;
+          typeUser();
+        }, delay + 1);
+        timers.current.push(idNext as unknown as number);
       } else {
-        // Move to password
+        // Parolă
         setPhase("typingPass");
         setCaretInUser(false);
+
         let p = 0;
-        const total = 10 + Math.floor(Math.random() * 4); // 10–13 bullets
         const typePass = () => {
-          if (p < total) {
+          if (p < passTotal) {
+            const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
-              setPassLen(p + 1);
+              setPassLen((len) => len + 1);
+            }, delay);
+            timers.current.push(id as unknown as number);
+
+            const idNext = window.setTimeout(() => {
               p++;
               typePass();
-            }, 30 + Math.random() * 30);
-            timers.current.push(id as unknown as number);
+            }, delay + 1);
+            timers.current.push(idNext as unknown as number);
           } else {
-            // Connecting / Verifying / Granted
+            // Status flow
             setPhase("connecting");
             setStatus("Connecting…");
             const idA = window.setTimeout(() => {
@@ -157,21 +148,21 @@ export default function IntroLogin({
                   }
                   setActive(false);
                   onFinish?.();
-                }, 600);
+                }, grantedHold);
                 timers.current.push(idC as unknown as number);
-              }, 340);
+              }, verifyingDelay);
               timers.current.push(idB as unknown as number);
-            }, 360);
+            }, connectingDelay);
             timers.current.push(idA as unknown as number);
           }
         };
+
         typePass();
       }
     };
 
     typeUser();
-
-    return cleanup;
+    return clearAll;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
@@ -185,7 +176,6 @@ export default function IntroLogin({
       onClick={skip}
       style={styles.backdrop}
     >
-      {/* Inline CSS (scoped via unique class names) */}
       <style>{css}</style>
 
       <div style={styles.hud}>
@@ -203,9 +193,7 @@ export default function IntroLogin({
 
         <label style={styles.label}>Utilizator</label>
         <div style={styles.inputShell}>
-          <span style={styles.inputText} className="mono">
-            {typedUser}
-          </span>
+          <span style={styles.inputText} className="mono">{typedUser}</span>
           {caretInUser && <span className="caret" />}
         </div>
 
@@ -271,60 +259,25 @@ const styles: Record<string, React.CSSProperties> = {
     backdropFilter: "blur(6px)",
     position: "relative",
   },
-  headerRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-  },
+  headerRow: { display: "flex", alignItems: "center", gap: 10 },
   logo: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    background: "#10b981",
-    display: "grid",
-    placeItems: "center",
-    color: "#012018",
-    fontWeight: 900,
+    width: 36, height: 36, borderRadius: 10, background: "#10b981",
+    display: "grid", placeItems: "center", color: "#012018", fontWeight: 900,
     boxShadow: "0 8px 20px rgba(16,185,129,0.25), inset 0 1px 0 rgba(255,255,255,0.25)",
   },
-  title: {
-    fontWeight: 800,
-    color: "#cfe9df",
-    fontSize: 18,
-    letterSpacing: 0.3,
-  },
-  label: {
-    color: "#cbd5e1",
-    fontSize: 12,
-    userSelect: "none",
-  },
+  title: { fontWeight: 800, color: "#cfe9df", fontSize: 18, letterSpacing: 0.3 },
+  label: { color: "#cbd5e1", fontSize: 12, userSelect: "none" },
   inputShell: {
-    height: 40,
-    borderRadius: 10,
-    background: "#0b1734",
-    border: "1px solid rgba(255,255,255,0.08)",
-    display: "flex",
-    alignItems: "center",
-    padding: "0 12px",
-    position: "relative",
-    overflow: "hidden",
+    height: 40, borderRadius: 10, background: "#0b1734",
+    border: "1px solid rgba(255,255,255,0.08)", display: "flex",
+    alignItems: "center", padding: "0 12px", position: "relative", overflow: "hidden",
   },
-  inputText: {
-    color: "#e6edf3",
-    fontSize: 14,
-    letterSpacing: 0.1,
-  },
+  inputText: { color: "#e6edf3", fontSize: 14, letterSpacing: 0.1 },
   loginBtn: {
-    height: 42,
-    width: "100%",
-    borderRadius: 10,
+    height: 42, width: "100%", borderRadius: 10,
     background: "linear-gradient(135deg, #0ea5a4, #22c55e, #6366f1)",
-    border: "0",
-    color: "white",
-    fontWeight: 800,
-    letterSpacing: 0.4,
-    cursor: "pointer",
-    boxShadow: "0 8px 22px rgba(0,0,0,0.35)",
+    border: 0, color: "white", fontWeight: 800, letterSpacing: 0.4,
+    cursor: "pointer", boxShadow: "0 8px 22px rgba(0,0,0,0.35)",
   },
 };
 
