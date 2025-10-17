@@ -112,14 +112,12 @@ type IntroPhase = "idle" | "typingUser" | "typingPass" | "connecting" | "verifyi
 
 function IntroLogin({
   username = "Stifyy Wade",
-  greetName = "Mr Stifyy",
-  showOnce = true,
+  showOnce = false,            // ALWAYS play on refresh by default (you can flip to true if needed)
   storageKey = "stifyy_intro_seen_v2",
   forcePlay = false,
   onFinish,
 }: {
   username?: string;
-  greetName?: string;
   showOnce?: boolean;
   storageKey?: string;
   forcePlay?: boolean;
@@ -138,7 +136,7 @@ function IntroLogin({
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const clearAll = () => {
-    timeouts.current.forEach((id) => clearTimeout(id));
+    timeouts.current.forEach((id) => window.clearTimeout(id));
     timeouts.current = [];
   };
 
@@ -165,6 +163,7 @@ function IntroLogin({
         setActive(true);
       }
     } else {
+      // always show on refresh
       setActive(true);
     }
 
@@ -186,9 +185,9 @@ function IntroLogin({
 
     if (reduceMotion) {
       setTypedUser(username);
-      setPassLen(8);
+      setPassLen(10);
       setStatus("Access Granted");
-      const id = window.setTimeout(() => skip(), 250);
+      const id = window.setTimeout(() => skip(), 300);
       timeouts.current.push(id as unknown as number);
       return;
     }
@@ -201,9 +200,10 @@ function IntroLogin({
 
     const typeUser = () => {
       if (i < text.length) {
-        const jitter = 40 + Math.random() * 70; // 40–110ms
+        // Slower typing: 80–180ms per char (previously ~40–110ms)
+        const jitter = 80 + Math.random() * 100;
         const id = window.setTimeout(() => {
-          // small hiccup one time
+          // one tiny hiccup
           if (i === Math.floor(text.length * 0.6) && Math.random() < 0.6) {
             setTypedUser((p) => p + text[i]); i++;
             const id2 = window.setTimeout(() => {
@@ -211,9 +211,9 @@ function IntroLogin({
               const id3 = window.setTimeout(() => {
                 setTypedUser((p) => p + text[i - 1]);
                 typeUser();
-              }, 70);
+              }, 100); // a bit slower
               timeouts.current.push(id3 as unknown as number);
-            }, 80);
+            }, 110);
             timeouts.current.push(id2 as unknown as number);
           } else {
             setTypedUser((p) => p + text[i]); i++;
@@ -226,15 +226,16 @@ function IntroLogin({
         setPhase("typingPass");
         setCaretInUser(false);
         let p = 0;
-        const total = 10 + Math.floor(Math.random() * 4); // 10–13 bullets
+        const total = 12 + Math.floor(Math.random() * 4); // 12–15 bullets
         const typePass = () => {
           if (p < total) {
+            // Slower bullets: 60–100ms (previously ~28–58ms)
             const id = window.setTimeout(() => {
               setPassLen(p + 1); p++; typePass();
-            }, 28 + Math.random() * 30);
+            }, 60 + Math.random() * 40);
             timeouts.current.push(id as unknown as number);
           } else {
-            // Status steps
+            // Status flow (same)
             setPhase("connecting"); setStatus("Connecting…");
             const idA = window.setTimeout(() => {
               setPhase("verifying"); setStatus("Verifying…");
@@ -245,11 +246,11 @@ function IntroLogin({
                   if (showOnce) { try { localStorage.setItem(storageKey, "1"); } catch {} }
                   setActive(false);
                   onFinish?.();
-                }, 600);
+                }, 650);
                 timeouts.current.push(idC as unknown as number);
-              }, 340);
+              }, 380);
               timeouts.current.push(idB as unknown as number);
-            }, 360);
+            }, 400);
             timeouts.current.push(idA as unknown as number);
           }
         };
@@ -370,8 +371,7 @@ const introStyles: Record<string, React.CSSProperties> = {
     placeItems: "center",
     color: "#012018",
     fontWeight: 900,
-    boxShadow:
-      "0 8px 20px rgba(16,185,129,0.25), inset 0 1px 0 rgba(255,255,255,0.25)",
+    boxShadow: "0 8px 20px rgba(16,185,129,0.25), inset 0 1px 0 rgba(255,255,255,0.25)",
   },
   title: {
     fontWeight: 800,
@@ -485,7 +485,7 @@ function GreetingToast({
   const [show, setShow] = useState(true);
   useEffect(() => {
     const id = window.setTimeout(() => setShow(false), duration);
-    return () => clearTimeout(id);
+    return () => window.clearTimeout(id);
   }, [duration]);
 
   if (!show) return null;
@@ -727,7 +727,9 @@ export default function Page() {
     };
 
     rafRef.current = requestAnimationFrame(tick);
-    return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); };
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, daySeconds, market]);
 
@@ -1009,11 +1011,11 @@ export default function Page() {
       style={styles.page}
       className="aurora has-spotlight animate-fade-in"
     >
-      {/* Intro cinematic (auto, once). Click/S/Enter to skip */}
+      {/* Intro cinematic (auto, every refresh). Click/S/Enter to skip */}
       {showIntro && (
         <IntroLogin
           username="Stifyy Wade"
-          greetName="Mr Stifyy"
+          showOnce={false}     // ALWAYS show on refresh
           forcePlay={forceIntro}
           onFinish={() => {
             setShowIntro(false);
