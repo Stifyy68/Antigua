@@ -4,17 +4,17 @@ import React, { useEffect, useRef, useState } from "react";
 
 type IntroLoginProps = {
   username?: string;     // ex: "Stifyy Wade"
-  showOnce?: boolean;    // dacă vrei doar la prima vizită
+  showOnce?: boolean;    // dacă vrei doar la prima vizită; noi îl lăsăm pe false (mereu)
   onFinish?: () => void; // când se termină sau e skip
-  forcePlay?: boolean;   // forțează să ruleze (debug)
-  storageKey?: string;   // cheie localStorage
+  forcePlay?: boolean;   // forțează să ruleze (debug ?intro=1)
+  storageKey?: string;   // cheie localStorage dacă folosești showOnce
 };
 
 type Phase = "idle" | "typingUser" | "typingPass" | "connecting" | "verifying" | "granted" | "done";
 
 export default function IntroLogin({
   username = "Stifyy Wade",
-  showOnce = false,
+  showOnce = false, // rulează la fiecare refresh
   onFinish,
   forcePlay = false,
   storageKey = "stifyy_intro_seen_v2",
@@ -48,17 +48,18 @@ export default function IntroLogin({
   };
 
   useEffect(() => {
-    // Arată mereu (sau doar prima dată dacă vrei)
-    if (forcePlay) setActive(true);
-    else if (showOnce) {
+    // Rulează mereu (sau o singură dată dacă setezi showOnce=true)
+    if (forcePlay) {
+      setActive(true);
+    } else if (showOnce) {
       try {
         const seen = localStorage.getItem(storageKey) === "1";
-        if (!seen) setActive(true);
-        else onFinish?.();
-      } catch {
-        setActive(true);
-      }
-    } else setActive(true);
+        if (seen) { onFinish?.(); return; }
+      } catch {}
+      setActive(true);
+    } else {
+      setActive(true);
+    }
 
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -75,22 +76,27 @@ export default function IntroLogin({
   useEffect(() => {
     if (!active) return;
 
+    // Reset sigur
+    setTypedUser("");
+    setPassLen(0);
+    setStatus("");
+
     if (reduceMotion) {
       setTypedUser(username);
       setPassLen(10);
       setStatus("Access Granted");
-      const id = window.setTimeout(() => skip(), 250);
+      const id = window.setTimeout(() => skip(), 300);
       timers.current.push(id as unknown as number);
       return;
     }
 
-    // Timpi mai lungi (mai lent decât înainte)
-    const userMin = 140, userMax = 220; // ms / caracter nume
-    const passMin = 90,  passMax = 130; // ms / bullet parolă
-    const passTotal = 14;               // bullets parolă
-    const connectingDelay = 700;
-    const verifyingDelay  = 1500;       // lungește cu ~1.5s
-    const grantedHold     = 900;
+    // Config: mai lent + ~2s extra în total
+    const userMin = 140, userMax = 220; // ms per caracter din username (mai lent)
+    const passMin = 90,  passMax = 130; // ms per bullet din parolă (mai lent)
+    const passTotal = 15;               // bullets parolă (ușor mai multe)
+    const connectingDelay = 700;        // ms
+    const verifyingDelay  = 2000;       // ms (prelungit)
+    const grantedHold     = 900;        // ms (pauză finală)
 
     setPhase("typingUser");
     setCaretInUser(true);
@@ -102,18 +108,14 @@ export default function IntroLogin({
       if (i < chars.length) {
         const delay = userMin + Math.random() * (userMax - userMin);
         const id = window.setTimeout(() => {
-          const ch = chars[i] ?? "";
-          setTypedUser((prev) => prev + ch); // niciodată "undefined"
-        }, delay);
-        timers.current.push(id as unknown as number);
-
-        const idNext = window.setTimeout(() => {
+          const ch = chars[i] ?? "";           // niciodată "undefined"
+          setTypedUser((prev) => prev + ch);
           i++;
           typeUser();
-        }, delay + 1);
-        timers.current.push(idNext as unknown as number);
+        }, delay);
+        timers.current.push(id as unknown as number);
       } else {
-        // Parolă
+        // Trecere la parolă
         setPhase("typingPass");
         setCaretInUser(false);
 
@@ -123,29 +125,20 @@ export default function IntroLogin({
             const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
               setPassLen((len) => len + 1);
-            }, delay);
-            timers.current.push(id as unknown as number);
-
-            const idNext = window.setTimeout(() => {
               p++;
               typePass();
-            }, delay + 1);
-            timers.current.push(idNext as unknown as number);
+            }, delay);
+            timers.current.push(id as unknown as number);
           } else {
-            // Status flow
-            setPhase("connecting");
-            setStatus("Connecting…");
+            // Stări intermediare
+            setPhase("connecting"); setStatus("Connecting…");
             const idA = window.setTimeout(() => {
-              setPhase("verifying");
-              setStatus("Verifying…");
+              setPhase("verifying"); setStatus("Verifying…");
               const idB = window.setTimeout(() => {
-                setPhase("granted");
-                setStatus("Access Granted");
+                setPhase("granted"); setStatus("Access Granted");
                 const idC = window.setTimeout(() => {
                   setPhase("done");
-                  if (showOnce) {
-                    try { localStorage.setItem(storageKey, "1"); } catch {}
-                  }
+                  if (showOnce) { try { localStorage.setItem(storageKey, "1"); } catch {} }
                   setActive(false);
                   onFinish?.();
                 }, grantedHold);
@@ -156,7 +149,6 @@ export default function IntroLogin({
             timers.current.push(idA as unknown as number);
           }
         };
-
         typePass();
       }
     };
@@ -164,7 +156,7 @@ export default function IntroLogin({
     typeUser();
     return clearAll;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, username]);
 
   if (!active) return null;
 
@@ -246,7 +238,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 8,
     userSelect: "none",
     pointerEvents: "none",
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+    fontFamily:
+      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
   },
   shell: {
     width: 440,
