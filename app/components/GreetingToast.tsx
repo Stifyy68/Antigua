@@ -12,9 +12,10 @@ export default function GreetingToast({
   duration?: number;
 }) {
   const [show, setShow] = useState(true);
+
   useEffect(() => {
     const id = window.setTimeout(() => setShow(false), duration);
-    return () => clearTimeout(id);
+    return () => window.clearTimeout(id);
   }, [duration]);
 
   if (!show) return null;
@@ -34,7 +35,7 @@ const outer: React.CSSProperties = {
   position: "fixed",
   top: 18,
   right: 18,
-  zIndex: 60_000,
+  zIndex: 60000,
   pointerEvents: "none",
 };
 
@@ -65,6 +66,6 @@ const line2: React.CSSProperties = {
 };
 
 const css = `
-.toast { animation: toastIn .35s ease-out both, toastStay linear 1 both; }
+.toast { animation: toastIn .35s ease-out both; }
 @keyframes toastIn { from { transform: translateY(-8px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
 `;
