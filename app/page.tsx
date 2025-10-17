@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 
-// Import the single IntroLogin component and Greeting toast
+// Overlays (din components) — NU le defini în acest fișier
+import DarkWebIntro from "./components/DarkWebIntro";
 import IntroLogin from "./components/IntroLogin";
 import GreetingToast from "./components/GreetingToast";
 
@@ -109,10 +110,13 @@ const saveSettings = (s: Settings) => {
 };
 
 export default function Page() {
-  /** Intro cinematic + greeting */
-  const [showIntro, setShowIntro] = useState(true);
+  /** Intro-uri în lanț: DarkWebIntro -> IntroLogin -> Greeting */
+  const [showPrelude, setShowPrelude] = useState(true);      // DarkWebIntro (dark web)
+  const [showMainIntro, setShowMainIntro] = useState(false); // IntroLogin (Stifyy Wade)
+  const [showGreeting, setShowGreeting] = useState(false);   // Toast după intro
+
+  // Opțional: query ?intro=1 ca să forțezi IntroLogin dacă vrei să sari peste prelude
   const [forceIntro, setForceIntro] = useState(false);
-  const [showGreeting, setShowGreeting] = useState(false);
   useEffect(() => {
     try {
       const q = new URLSearchParams(window.location.search);
@@ -125,7 +129,7 @@ export default function Page() {
   const [cleanMoney, setCleanMoney] = useState<number>(0);
   const [bankBalance, setBankBalance] = useState<number>(0);
 
-  // Pretty number animations
+  // Numbers with easing
   const tDirty = useTweenedNumber(dirtyMoney);
   const tClean = useTweenedNumber(cleanMoney);
   const tBank = useTweenedNumber(bankBalance);
@@ -568,14 +572,12 @@ export default function Page() {
     };
   }, []);
 
-  /** Spotlight mouse move -> CSS vars */
+  /** Spotlight CSS vars for background (if you kept aurora classes in globals) */
   const rootRef = useRef<HTMLDivElement | null>(null);
   const onMouseMove = (e: React.MouseEvent) => {
-    const el = rootRef.current;
-    if (!el) return;
+    const el = rootRef.current; if (!el) return;
     const rect = el.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const x = e.clientX - rect.left; const y = e.clientY - rect.top;
     el.style.setProperty("--mx", `${x}px`);
     el.style.setProperty("--my", `${y}px`);
   };
@@ -587,20 +589,33 @@ export default function Page() {
       style={styles.page}
       className="aurora has-spotlight animate-fade-in"
     >
-      {/* Auto-login cinematic (every refresh). Click/S/Enter to skip */}
-      {showIntro && (
+      {/* 1) Dark Web Prelude (rulează automat la fiecare refresh) */}
+      {showPrelude && (
+        <DarkWebIntro
+          showOnce={false}
+          username="Fifi169cm"
+          onFinish={() => {
+            setShowPrelude(false);
+            setShowMainIntro(true);
+          }}
+        />
+      )}
+
+      {/* 2) Auto-login cinematic (după prelude) */}
+      {showMainIntro && !showPrelude && (
         <IntroLogin
           username="Stifyy Wade"
           showOnce={false}     // ALWAYS show on refresh
           forcePlay={forceIntro}
           onFinish={() => {
-            setShowIntro(false);
+            setShowMainIntro(false);
             setShowGreeting(true);
             setTimeout(() => setShowGreeting(false), 3200);
           }}
         />
       )}
-      {/* Greeting after intro */}
+
+      {/* 3) Greeting după intro */}
       {showGreeting && <GreetingToast name="Mr Stifyy" sub="Welcome Back" />}
 
       <div className="ui-noise" />
