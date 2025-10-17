@@ -111,8 +111,8 @@ const saveSettings = (s: Settings) => {
 type IntroPhase = "idle" | "typingUser" | "typingPass" | "connecting" | "verifying" | "granted" | "done";
 
 function IntroLogin({
-  username = "Stifyy Wade",
-  showOnce = false,            // ALWAYS play on refresh by default (you can flip to true if needed)
+  username = "Stifyy Wade",     // Numele corect
+  showOnce = false,             // rulează la fiecare refresh
   storageKey = "stifyy_intro_seen_v2",
   forcePlay = false,
   onFinish,
@@ -163,7 +163,7 @@ function IntroLogin({
         setActive(true);
       }
     } else {
-      // always show on refresh
+      // Always show on refresh
       setActive(true);
     }
 
@@ -185,57 +185,52 @@ function IntroLogin({
 
     if (reduceMotion) {
       setTypedUser(username);
-      setPassLen(10);
+      setPassLen(12);
       setStatus("Access Granted");
-      const id = window.setTimeout(() => skip(), 300);
+      const id = window.setTimeout(() => skip(), 350);
       timeouts.current.push(id as unknown as number);
       return;
     }
 
+    // Typing config — mai LENT (cu ~2s mai mult total)
+    const userMin = 140, userMax = 220; // ms per char
+    const passMin = 90, passMax = 130;  // ms per bullet
+    const passTotal = 14;               // bullets
+    const connectingDelay = 700;        // ms
+    const verifyingDelay = 1500;        // ms (extra timp)
+    const grantedHold = 900;            // ms (pauză înainte de ieșire)
+
     setPhase("typingUser");
     setCaretInUser(true);
 
-    const text = username;
+    const chars = Array.from(username); // split corect (spații, unicode)
     let i = 0;
 
     const typeUser = () => {
-      if (i < text.length) {
-        // Slower typing: 80–180ms per char (previously ~40–110ms)
-        const jitter = 80 + Math.random() * 100;
+      if (i < chars.length) {
+        const delay = userMin + Math.random() * (userMax - userMin);
         const id = window.setTimeout(() => {
-          // one tiny hiccup
-          if (i === Math.floor(text.length * 0.6) && Math.random() < 0.6) {
-            setTypedUser((p) => p + text[i]); i++;
-            const id2 = window.setTimeout(() => {
-              setTypedUser((p) => p.slice(0, -1));
-              const id3 = window.setTimeout(() => {
-                setTypedUser((p) => p + text[i - 1]);
-                typeUser();
-              }, 100); // a bit slower
-              timeouts.current.push(id3 as unknown as number);
-            }, 110);
-            timeouts.current.push(id2 as unknown as number);
-          } else {
-            setTypedUser((p) => p + text[i]); i++;
-            typeUser();
-          }
-        }, jitter);
+          setTypedUser((p) => p + chars[i]);
+          i++;
+          typeUser();
+        }, delay);
         timeouts.current.push(id as unknown as number);
       } else {
         // Password
         setPhase("typingPass");
         setCaretInUser(false);
         let p = 0;
-        const total = 12 + Math.floor(Math.random() * 4); // 12–15 bullets
         const typePass = () => {
-          if (p < total) {
-            // Slower bullets: 60–100ms (previously ~28–58ms)
+          if (p < passTotal) {
+            const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
-              setPassLen(p + 1); p++; typePass();
-            }, 60 + Math.random() * 40);
+              setPassLen((len) => len + 1);
+              p++;
+              typePass();
+            }, delay);
             timeouts.current.push(id as unknown as number);
           } else {
-            // Status flow (same)
+            // Status flow
             setPhase("connecting"); setStatus("Connecting…");
             const idA = window.setTimeout(() => {
               setPhase("verifying"); setStatus("Verifying…");
@@ -246,11 +241,11 @@ function IntroLogin({
                   if (showOnce) { try { localStorage.setItem(storageKey, "1"); } catch {} }
                   setActive(false);
                   onFinish?.();
-                }, 650);
+                }, grantedHold);
                 timeouts.current.push(idC as unknown as number);
-              }, 380);
+              }, verifyingDelay);
               timeouts.current.push(idB as unknown as number);
-            }, 400);
+            }, connectingDelay);
             timeouts.current.push(idA as unknown as number);
           }
         };
