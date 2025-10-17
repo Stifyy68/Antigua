@@ -5,19 +5,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 type Phase = "icon" | "code" | "login" | "grid" | "done";
 
 export default function DarkWebIntro({
-  showOnce = false,                 // păstrează-l false ca să ruleze la fiecare refresh
-  storageKey = "stifyy_darkweb_intro_seen_v2",
+  showOnce = false,                 // rulează la fiecare refresh dacă rămâne false
+  storageKey = "stifyy_darkweb_intro_seen_v3",
   onFinish,
-  username = "Fifi169cm",           // contul pentru login dark web
-  codeDuration = 3800,              // ms: durata pentru codul verde
+  username = "D169cm",              // contul pentru login dark web (actualizat)
+  // Timings
   iconDuration = 1600,              // ms: icon stage
+  codeDuration = 3800,              // ms: durata pentru codul verde
   reduceMotionFastExit = 350,       // ms pentru prefers-reduced-motion
-  // Grid (100 item-uri)
-  gridRows = 10,
-  gridCols = 10,
-  gridClickDuration = 1500,         // ms: animația cursivă către tile
-  gridHoldAfterClick = 800,         // ms: pauză după click, înainte de finish
-  pickTileIndex,                    // opțional: funcție custom de ales ținta
   // Banner “DARK WEB”
   darkBannerText = "DARK WEB",
   darkBannerHold = 1800,            // cât timp stă bannerul vizibil
@@ -26,30 +21,58 @@ export default function DarkWebIntro({
   storageKey?: string;
   onFinish?: () => void;
   username?: string;
-  codeDuration?: number;
   iconDuration?: number;
+  codeDuration?: number;
   reduceMotionFastExit?: number;
-  gridRows?: number;
-  gridCols?: number;
-  gridClickDuration?: number;
-  gridHoldAfterClick?: number;
-  pickTileIndex?: (total: number) => number;
   darkBannerText?: string;
   darkBannerHold?: number;
 }) {
   const [active, setActive] = useState(false);
   const [phase, setPhase] = useState<Phase>("icon");
 
+  // login typing
   const [typedUser, setTypedUser] = useState("");
   const [passLen, setPassLen] = useState(0);
   const [status, setStatus] = useState<"" | "Connecting…" | "Verifying…" | "Access Granted">("");
   const [caretInUser, setCaretInUser] = useState(true);
-  const [showBanner, setShowBanner] = useState(false); // “DARK WEB” banner
+
+  // banner
+  const [showBanner, setShowBanner] = useState(false);
+
+  // grid states
+  const gridRows = 3;
+  const gridCols = 3;
+  const totalTiles = gridRows * gridCols;
+
+  // Un set fix de foldere (rând cu rând), cu “Stifyy Trading” ultimul (index 8)
+  const folderNames = useMemo(
+    () => [
+      "Operatie crestere inaltime",
+      "Implant Turcia par",
+      "Black Market",
+      "Dark M Pacanele",
+      "Drugs for sale",
+      "Topitorie",
+      "Bani pierduti ruleta",
+      "Alianta",
+      "Stifyy Trading", // ultimul, ținta click-ului
+    ],
+    []
+  );
+
+  // scanning order (serpentină “pe rând”) care se termină pe indexul 8
+  const scanOrder = useMemo(() => [0, 1, 2, 3, 4, 5, 6, 7, 8], []);
 
   const timers = useRef<number[]>([]);
   const rafRef = useRef<number | null>(null);
-  const clearTimers = () => { timers.current.forEach((id) => window.clearTimeout(id)); timers.current = []; };
-  const clearRaf = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); rafRef.current = null; };
+  const clearTimers = () => {
+    timers.current.forEach((id) => window.clearTimeout(id));
+    timers.current = [];
+  };
+  const clearRaf = () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+  };
 
   const reduceMotion =
     typeof window !== "undefined" &&
@@ -60,7 +83,10 @@ export default function DarkWebIntro({
     if (showOnce) {
       try {
         const seen = localStorage.getItem(storageKey) === "1";
-        if (seen) { onFinish?.(); return; }
+        if (seen) {
+          onFinish?.();
+          return;
+        }
       } catch {}
     }
     setActive(true);
@@ -80,7 +106,9 @@ export default function DarkWebIntro({
 
   const finish = () => {
     if (showOnce) {
-      try { localStorage.setItem(storageKey, "1"); } catch {}
+      try {
+        localStorage.setItem(storageKey, "1");
+      } catch {}
     }
     setActive(false);
     onFinish?.();
@@ -93,11 +121,12 @@ export default function DarkWebIntro({
     finish();
   };
 
-  // Drive phases
+  // Phase driver
   useEffect(() => {
     if (!active) return;
 
     if (reduceMotion) {
+      // Path rapid pentru accesibilitate
       setPhase("login");
       const id = window.setTimeout(() => {
         setTypedUser(username);
@@ -117,14 +146,16 @@ export default function DarkWebIntro({
     // icon -> code -> login -> grid -> done
     setPhase("icon");
 
-    // Programăm apariția banner-ului “DARK WEB” chiar la momentul “click” pe icon (aprox ~70% din iconDuration)
+    // Banner “DARK WEB” în dreptul “click-ului” pe icon (≈ 70% din iconDuration)
     const tBannerShow = window.setTimeout(() => setShowBanner(true), Math.max(250, Math.floor(iconDuration * 0.7)));
-    const tBannerHide = window.setTimeout(() => setShowBanner(false), Math.max(250, Math.floor(iconDuration * 0.7) + darkBannerHold));
+    const tBannerHide = window.setTimeout(
+      () => setShowBanner(false),
+      Math.max(250, Math.floor(iconDuration * 0.7) + darkBannerHold)
+    );
     timers.current.push(tBannerShow as unknown as number, tBannerHide as unknown as number);
 
     const t1 = window.setTimeout(() => {
       setPhase("code");
-      // Dacă bannerul încă e vizibil, îl lăsăm să se stingă natural după darkBannerHold
       const t2 = window.setTimeout(() => {
         setPhase("login");
         playLoginThenGrid();
@@ -136,7 +167,7 @@ export default function DarkWebIntro({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  // Auto-typing + continue to grid
+  // Login auto-typing, apoi grid
   const playLoginThenGrid = () => {
     setTypedUser("");
     setPassLen(0);
@@ -146,8 +177,10 @@ export default function DarkWebIntro({
     const chars = Array.from(username ?? "");
     let i = 0;
 
-    const userMin = 120, userMax = 200; // ms per char
-    const passMin = 80, passMax = 120;
+    const userMin = 120,
+      userMax = 200; // ms per char
+    const passMin = 80,
+      passMax = 120;
     const passTotal = 12;
     const connectingDelay = 600;
     const verifyingDelay = 1200;
@@ -201,40 +234,28 @@ export default function DarkWebIntro({
     typeUser();
   };
 
-  const totalTiles = gridRows * gridCols;
-  const chosenIndex = useMemo(() => {
-    if (typeof pickTileIndex === "function") {
-      try {
-        const idx = pickTileIndex(totalTiles);
-        return Math.max(0, Math.min(totalTiles - 1, Math.floor(idx)));
-      } catch {}
-    }
-    // default: o zonă “naturală” (1/3 orizontal, 2/3 vertical)
-    const r = Math.floor((gridRows * 2) / 3);
-    const c = Math.floor(gridCols / 3);
-    return r * gridCols + c;
-  }, [gridCols, gridRows, pickTileIndex, totalTiles]);
-
-  // GRID stage rendering/animation
+  // GRID stage logic: 3x3, cursor "plimbat" ~6s peste primele 8, apoi click pe “Stifyy Trading”
   const gridRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredTile, setHoveredTile] = useState<number | null>(null);
   const [clickedTile, setClickedTile] = useState<number | null>(null);
 
   useEffect(() => {
     if (phase !== "grid") return;
-    // small delay to ensure layout is ready
+
+    // Pornește scanning-ul după ce layoutul e gata
     const startId = window.setTimeout(() => {
-      animateCursorAndClick();
-    }, 80);
+      startScanningSequence();
+    }, 120);
     timers.current.push(startId as unknown as number);
 
     return () => {
       clearRaf();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, gridRows, gridCols, chosenIndex]);
+  }, [phase]);
 
-  const animateCursorAndClick = () => {
+  const startScanningSequence = () => {
     const wrap = gridRef.current;
     const cursor = cursorRef.current;
     if (!wrap || !cursor) {
@@ -244,62 +265,149 @@ export default function DarkWebIntro({
     }
 
     const tiles = Array.from(wrap.querySelectorAll<HTMLDivElement>(".tile"));
-    const target = tiles[chosenIndex] || tiles[tiles.length - 1];
-    const wrapRect = wrap.getBoundingClientRect();
-    const tRect = target.getBoundingClientRect();
+    if (tiles.length !== totalTiles) {
+      const id = window.setTimeout(() => finish(), 300);
+      timers.current.push(id as unknown as number);
+      return;
+    }
 
-    // start near top-left (outside a bit)
-    const startX = wrapRect.left + wrapRect.width * 0.06;
-    const startY = wrapRect.top + wrapRect.height * 0.14;
-    // end at tile center
-    const endX = tRect.left + tRect.width / 2;
-    const endY = tRect.top + tRect.height / 2;
-    // control point for a nice curve
-    const ctrlX = (startX + endX) / 2 + (Math.random() * 120 - 60);
-    const ctrlY = (startY + endY) / 2 - 80 + (Math.random() * 60 - 30);
+    // helper: center coords of tile relative to wrap
+    const getCenter = (el: HTMLElement) => {
+      const w = wrap.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - w.left, y: r.top + r.height / 2 - w.top };
+    };
 
-    const t0 = performance.now();
-    const dur = Math.max(600, gridClickDuration);
+    // Scanning time over first 8: ~6s total (mișcare + hover)
+    // Setăm per-hop aproximativ: move ~350ms + hover ~350ms.
+    const moveDur = 340;
+    const hoverDur = 360;
 
-    const easeInOutCubic = (p: number) =>
-      p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-
-    const bezier = (p: number) => {
-      // Quadratic bezier
+    // Easing + curbură Bezier
+    const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+    const bezier = (p: number, x0: number, y0: number, cx: number, cy: number, x1: number, y1: number) => {
       const inv = 1 - p;
-      const bx =
-        inv * inv * startX + 2 * inv * p * ctrlX + p * p * endX;
-      const by =
-        inv * inv * startY + 2 * inv * p * ctrlY + p * p * endY;
+      const bx = inv * inv * x0 + 2 * inv * p * cx + p * p * x1;
+      const by = inv * inv * y0 + 2 * inv * p * cy + p * p * y1;
       return { x: bx, y: by };
     };
 
-    const step = (now: number) => {
-      const raw = Math.min(1, (now - t0) / dur);
-      const p = easeInOutCubic(raw);
-      const { x, y } = bezier(p);
-      cursor.style.transform = `translate(${x - 7}px, ${y - 10}px) rotate(0.0001deg)`;
+    // Pornim cursorul din primul tile
+    const first = tiles[scanOrder[0]];
+    let pos = getCenter(first);
+    cursor.style.transform = `translate(${pos.x - 7}px, ${pos.y - 10}px)`;
+    setHoveredTile(scanOrder[0]);
 
-      if (raw < 1) {
-        rafRef.current = requestAnimationFrame(step);
-      } else {
-        // click pulse on tile
-        setClickedTile(chosenIndex);
-        target.classList.add("clicked");
-        // ripple
-        const r = document.createElement("div");
-        r.className = "ripple";
-        r.style.left = `${tRect.left + tRect.width / 2 - wrapRect.left}px`;
-        r.style.top = `${tRect.top + tRect.height / 2 - wrapRect.top}px`;
-        wrap.appendChild(r);
-        setTimeout(() => r.remove(), 600);
+    // O funcție recursivă ce parcurge path-ul
+    let stepIndex = 0;
 
-        const hold = window.setTimeout(() => finish(), gridHoldAfterClick);
-        timers.current.push(hold as unknown as number);
+    const goNext = () => {
+      if (stepIndex >= scanOrder.length - 1) {
+        // am ajuns la ultimul (index 8, “Stifyy Trading”) -> click
+        clickFinal();
+        return;
       }
+
+      const fromIdx = scanOrder[stepIndex];
+      const toIdx = scanOrder[stepIndex + 1];
+      const fromTile = tiles[fromIdx];
+      const toTile = tiles[toIdx];
+      const start = getCenter(fromTile);
+      const end = getCenter(toTile);
+
+      // control point pentru curbă frumoasă
+      const ctrlX = (start.x + end.x) / 2 + (Math.random() * 60 - 30);
+      const ctrlY = (start.y + end.y) / 2 + (Math.random() * 60 - 30);
+
+      const t0 = performance.now();
+
+      const animateLeg = (now: number) => {
+        const raw = Math.min(1, (now - t0) / moveDur);
+        const p = easeInOutCubic(raw);
+        const pt = bezier(p, start.x, start.y, ctrlX, ctrlY, end.x, end.y);
+        cursor.style.transform = `translate(${pt.x - 7}px, ${pt.y - 10}px)`;
+        if (raw < 1) {
+          rafRef.current = requestAnimationFrame(animateLeg);
+        } else {
+          // hover scurt pe țintă
+          setHoveredTile(toIdx);
+          const hold = window.setTimeout(() => {
+            stepIndex++;
+            goNext();
+          }, hoverDur);
+          timers.current.push(hold as unknown as number);
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(animateLeg);
     };
 
-    rafRef.current = requestAnimationFrame(step);
+    const clickFinal = () => {
+      const targetIdx = scanOrder[scanOrder.length - 1]; // indexul 8
+      const target = tiles[targetIdx];
+      const w = wrap.getBoundingClientRect();
+      const r = target.getBoundingClientRect();
+      const cx = r.left + r.width / 2 - w.left;
+      const cy = r.top + r.height / 2 - w.top;
+
+      setHoveredTile(targetIdx);
+
+      // mic overshoot înapoi, apoi click pulse
+      const overshoot = 12;
+      const midX = cx + (Math.random() < 0.5 ? overshoot : -overshoot);
+      const midY = cy + (Math.random() < 0.5 ? overshoot : -overshoot);
+
+      const t0 = performance.now();
+      const leg1 = 220;
+      const leg2 = 180;
+
+      const curPos = (() => {
+        const m = cursor.style.transform.match(/translate\(([^p]+)px,\s*([^p]+)px\)/);
+        if (m) return { x: parseFloat(m[1]) + 7, y: parseFloat(m[2]) + 10 };
+        return { x: pos.x, y: pos.y };
+      })();
+
+      const anim1 = (now: number) => {
+        const p = Math.min(1, (now - t0) / leg1);
+        const e = easeInOutCubic(p);
+        const x = curPos.x + (midX - curPos.x) * e;
+        const y = curPos.y + (midY - curPos.y) * e;
+        cursor.style.transform = `translate(${x - 7}px, ${y - 10}px)`;
+        if (p < 1) rafRef.current = requestAnimationFrame(anim1);
+        else {
+          const t1 = performance.now();
+          const anim2 = (now2: number) => {
+            const p2 = Math.min(1, (now2 - t1) / leg2);
+            const e2 = easeInOutCubic(p2);
+            const x2 = midX + (cx - midX) * e2;
+            const y2 = midY + (cy - midY) * e2;
+            cursor.style.transform = `translate(${x2 - 7}px, ${y2 - 10}px)`;
+            if (p2 < 1) rafRef.current = requestAnimationFrame(anim2);
+            else {
+              // click vizual:
+              setClickedTile(targetIdx);
+              target.classList.add("clicked");
+              const ripple = document.createElement("div");
+              ripple.className = "ripple";
+              ripple.style.left = `${cx}px`;
+              ripple.style.top = `${cy}px`;
+              wrap.appendChild(ripple);
+              setTimeout(() => ripple.remove(), 600);
+
+              // apoi ieșire
+              const hold = window.setTimeout(() => finish(), 900);
+              timers.current.push(hold as unknown as number);
+            }
+          };
+          rafRef.current = requestAnimationFrame(anim2);
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(anim1);
+    };
+
+    // începem secvența
+    goNext();
   };
 
   if (!active) return null;
@@ -308,10 +416,8 @@ export default function DarkWebIntro({
     <div role="dialog" aria-modal="true" aria-label="Dark Web Prelude" onClick={skipAll} style={S.backdrop}>
       <style>{CSS}</style>
 
-      {/* Banner “DARK WEB” deasupra când se deschide și se dă click pe icon */}
-      <div className={`dark-banner ${showBanner ? "show" : ""}`}>
-        {darkBannerText}
-      </div>
+      {/* Banner “DARK WEB” sus când se deschide/icon click */}
+      <div className={`dark-banner ${showBanner ? "show" : ""}`}>{darkBannerText}</div>
 
       {/* Phase: desktop icon */}
       {phase === "icon" && (
@@ -326,10 +432,8 @@ export default function DarkWebIntro({
         </div>
       )}
 
-      {/* Phase: code stream */}
-      {phase === "code" && (
-        <CodeStream duration={codeDuration} hiddenLine="Stifyy Reghele" />
-      )}
+      {/* Phase: code stream (cu “Stifyy Reghele” puțin mai mare și îngroșat) */}
+      {phase === "code" && <CodeStream duration={codeDuration} hiddenLine="Stifyy Reghele" />}
 
       {/* Phase: dark web login */}
       {phase === "login" && (
@@ -361,20 +465,29 @@ export default function DarkWebIntro({
         </div>
       )}
 
-      {/* Phase: grid with 100 items and a smooth cursor click */}
+      {/* Phase: grid 3x3 cu foldere mari și nume deasupra; cursorul “scanează” ~6s, apoi click pe Stifyy Trading */}
       {phase === "grid" && (
         <div className="stage stage-grid">
-          <div className="grid-wrap gradient-line" ref={gridRef} style={{ ["--rows" as any]: gridRows, ["--cols" as any]: gridCols }}>
+          <div className="grid-wrap gradient-line" ref={gridRef}>
             <div className="grid-title">Secure Workspace</div>
-            <div className="grid">
+            <div className="grid grid-3x3">
               {Array.from({ length: totalTiles }).map((_, i) => (
-                <div key={i} className={`tile ${clickedTile === i ? "active" : ""}`}>
-                  <div className="dot" />
+                <div
+                  key={i}
+                  className={`tile ${hoveredTile === i ? "hover" : ""} ${clickedTile === i ? "active" : ""}`}
+                >
+                  <div className="folder-label mono">{folderNames[i] ?? `Folder ${i + 1}`}</div>
+                  <div className="icon">
+                    <div className="icon-glyph">▦</div>
+                  </div>
                 </div>
               ))}
             </div>
+
+            {/* cursor local în wrap */}
             <div className="cursor" ref={cursorRef} />
-            <div className="hint top-left">Loading assets…</div>
+
+            <div className="hint top-left">Browsing workspace…</div>
             <div className="hint top-right">Press S to skip</div>
           </div>
         </div>
@@ -384,17 +497,59 @@ export default function DarkWebIntro({
 }
 
 /* ========= Code Stream Component ========= */
-function CodeStream({ duration = 3800, hiddenLine = "Stifyy Reghele" }: { duration?: number; hiddenLine?: string }) {
+function CodeStream({
+  duration = 3800,
+  hiddenLine = "Stifyy Reghele",
+}: {
+  duration?: number;
+  hiddenLine?: string;
+}) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [start] = useState<number>(() => performance.now());
   const [ended, setEnded] = useState(false);
 
   const pool = useMemo(() => {
     const words = [
-      "xor", "mux", "heap", "node", "sock", "bind", "auth", "salt", "nonce", "hash",
-      "bridge", "relay", "tls1_3", "curve25519", "blake3", "chacha", "salsa", "aes", "rsa", "ecdsa",
-      "daemon", "hydra", "gateway", "mirror", "proxy", "tor", "i2p", "mixnet", "zks", "rollup",
-      "236a", "0x0f", "7e", "b7", "cd", "a1", "ff", "00", "13", "9d"
+      "xor",
+      "mux",
+      "heap",
+      "node",
+      "sock",
+      "bind",
+      "auth",
+      "salt",
+      "nonce",
+      "hash",
+      "bridge",
+      "relay",
+      "tls1_3",
+      "curve25519",
+      "blake3",
+      "chacha",
+      "salsa",
+      "aes",
+      "rsa",
+      "ecdsa",
+      "daemon",
+      "hydra",
+      "gateway",
+      "mirror",
+      "proxy",
+      "tor",
+      "i2p",
+      "mixnet",
+      "zks",
+      "rollup",
+      "236a",
+      "0x0f",
+      "7e",
+      "b7",
+      "cd",
+      "a1",
+      "ff",
+      "00",
+      "13",
+      "9d",
     ];
     const mkLine = () => {
       const n = 6 + Math.floor(Math.random() * 22);
@@ -407,7 +562,7 @@ function CodeStream({ duration = 3800, hiddenLine = "Stifyy Reghele" }: { durati
     };
     const lines: string[] = [];
     for (let i = 0; i < 180; i++) lines.push(mkLine());
-    // inject hidden line once (we'll special-style the inner phrase)
+    // inject hidden line once (stilat puțin mai mare/bold)
     const idx = 20 + Math.floor(Math.random() * 80);
     lines[idx] = `${lines[idx]}    /* ${hiddenLine} */`;
     return lines;
@@ -437,7 +592,6 @@ function CodeStream({ duration = 3800, hiddenLine = "Stifyy Reghele" }: { durati
     <div className="stage stage-code">
       <div className="code-wrap" aria-hidden ref={wrapRef}>
         {pool.map((ln, i) => {
-          // Detect the injected comment and style the hidden phrase slightly bigger/bold
           const a = ln.indexOf("/* ");
           const b = ln.indexOf(" */");
           const hasHidden = a !== -1 && b !== -1 && b > a + 3;
@@ -449,7 +603,7 @@ function CodeStream({ duration = 3800, hiddenLine = "Stifyy Reghele" }: { durati
             );
           }
           const before = ln.slice(0, a);
-          const inner = ln.slice(a + 3, b); // content inside comment
+          const inner = ln.slice(a + 3, b); // inside comment
           const after = ln.slice(b + 3);
           return (
             <div key={i} className="code-line hidden-line">
@@ -461,7 +615,11 @@ function CodeStream({ duration = 3800, hiddenLine = "Stifyy Reghele" }: { durati
             </div>
           );
         })}
-        {Array.from({ length: 16 }).map((_, i) => <div key={`pad-${i}`} className="code-line"> </div>)}
+        {Array.from({ length: 16 }).map((_, i) => (
+          <div key={`pad-${i}`} className="code-line">
+            {" "}
+          </div>
+        ))}
       </div>
       {!ended && <div className="scan-sheen" />}
       <div className="hint top-left">Establishing dark channel…</div>
@@ -527,8 +685,7 @@ const CSS = `
     #020b08;
   border: 1px solid rgba(255,255,255,0.06);
   box-shadow: 0 30px 80px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06);
-  display: grid;
-  place-items: center;
+  display: grid; place-items: center;
   overflow: hidden;
 }
 .dw-icon {
@@ -584,16 +741,12 @@ const CSS = `
   text-shadow: 0 0 6px rgba(34,197,94,0.35);
   white-space: pre;
 }
-.code-line.hidden-line {
-  opacity: 0.55; /* puțin mai evident */
-}
-.hl-code-comment {
-  opacity: 0.45;
-}
+.code-line.hidden-line { opacity: 0.55; }
+.hl-code-comment { opacity: 0.45; }
 .hl-phrase {
-  font-weight: 800;            /* îngroșat */
-  font-size: 12.5px;           /* puțin mai mare */
-  color: #b8ffd9;              /* ușor mai luminos */
+  font-weight: 800;           /* îngroșat */
+  font-size: 12.5px;          /* puțin mai mare */
+  color: #b8ffd9;
   letter-spacing: 0.3px;
   text-shadow: 0 0 6px rgba(34,197,94,0.35);
   filter: blur(0.05px);
@@ -604,10 +757,7 @@ const CSS = `
   background: repeating-linear-gradient(to bottom, rgba(34,197,94,0.05), rgba(34,197,94,0.05) 2px, transparent 3px, transparent 6px);
   animation: scan 2.3s linear infinite;
 }
-@keyframes scan {
-  0% { background-position-y: 0; }
-  100% { background-position-y: 100%; }
-}
+@keyframes scan { 0% { background-position-y: 0; } 100% { background-position-y: 100%; } }
 
 /* LOGIN STAGE */
 .stage-login { width: 100%; height: 100%; display: grid; place-items: center; background:
@@ -669,7 +819,7 @@ const CSS = `
 .status { margin-top: 10px; color: #8bd8a7; font-size: 12.5px; }
 .status.ok { color: #34d399; text-shadow: 0 0 10px rgba(52,211,153,0.35); }
 
-/* GRID STAGE */
+/* GRID STAGE (3x3, tile mare + nume) */
 .stage-grid {
   width: 100%; height: 100%;
   display: grid; place-items: center;
@@ -677,42 +827,63 @@ const CSS = `
 }
 .grid-wrap {
   position: relative;
-  width: min(780px, 92vw);
-  height: min(520px, 78vh);
+  width: min(880px, 94vw);
+  height: min(560px, 82vh);
   border-radius: 16px;
   background: rgba(3, 18, 12, 0.9);
   border: 1px solid rgba(34,197,94,0.28);
   box-shadow: 0 30px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06);
   overflow: hidden;
-  padding: 14px;
+  padding: 16px;
 }
 .grid-title {
-  color: #c9ffe6; font-weight: 800; letter-spacing: .4px; margin-bottom: 8px;
+  color: #c9ffe6; font-weight: 800; letter-spacing: .4px; margin-bottom: 10px;
 }
 .grid {
+  width: 100%; height: calc(100% - 30px);
+}
+.grid-3x3 {
   display: grid;
-  grid-template-columns: repeat(var(--cols), 1fr);
-  grid-template-rows: repeat(var(--rows), 1fr);
-  gap: 6px;
-  width: 100%; height: calc(100% - 26px);
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 14px; /* iconițe mai mari, spațiu mai sănătos */
 }
 .tile {
   position: relative;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #061b12, #03140e);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #05180f, #03140e);
   border: 1px solid rgba(34,197,94,0.16);
   display: grid; place-items: center;
-  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease;
+  overflow: hidden;
 }
-.tile .dot {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: #2dd37a; box-shadow: 0 0 10px rgba(45,211,122,0.5);
-  opacity: 0.85;
+.tile::after {
+  content:""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 100% at 50% 0%, rgba(34,197,94,0.08), transparent 60%);
+  opacity: 0; transition: opacity .18s ease;
 }
-.tile:hover { transform: translateY(-1px); }
-.tile.active, .tile.clicked {
-  border-color: rgba(34,197,94,0.5);
-  box-shadow: 0 0 0 1px rgba(34,197,94,0.25) inset, 0 12px 26px rgba(0,0,0,0.45);
+.tile.hover::after { opacity: 1; }
+.tile.hover, .tile.active {
+  border-color: rgba(34,197,94,0.45);
+  box-shadow: 0 0 0 1px rgba(34,197,94,0.25) inset, 0 18px 36px rgba(0,0,0,0.45);
+  transform: translateY(-1px);
+}
+.folder-label {
+  position: absolute; top: 8px; left: 10px; right: 10px;
+  color: #bbf7d0; font-size: 12px; letter-spacing: 0.2px; opacity: 0.9;
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+}
+.icon {
+  width: min(96px, 22vmin); height: min(84px, 19vmin);
+  border-radius: 14px;
+  border: 1px solid rgba(34,197,94,0.22);
+  background: linear-gradient(180deg, rgba(9,41,26,0.85), rgba(4,24,17,0.85));
+  display: grid; place-items: center;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 26px rgba(0,0,0,0.35);
+}
+.icon-glyph {
+  color: #2dd37a; font-size: min(28px, 6vmin);
+  text-shadow: 0 0 14px rgba(45,211,122,0.45);
 }
 .ripple {
   position: absolute; width: 10px; height: 10px; border-radius: 50%;
@@ -722,9 +893,10 @@ const CSS = `
   pointer-events: none;
 }
 @keyframes ripple {
-  to { transform: translate(-50%, -50%) scale(6); opacity: 0; }
+  to { transform: translate(-50%, -50%) scale(7); opacity: 0; }
 }
 
+/* cursor în grid-wrap (poziționat via transform) */
 .cursor {
   position: absolute; width: 14px; height: 20px; background: #e5fff3;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
