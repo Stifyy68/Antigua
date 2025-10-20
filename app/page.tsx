@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 
-// Overlays (din components) — NU le defini în acest fișier
+// Overlays (din components)
 import DarkWebIntro from "./components/DarkWebIntro";
 import IntroLogin from "./components/IntroLogin";
 import GreetingToast from "./components/GreetingToast";
@@ -36,6 +36,8 @@ type Settings = {
   cryptoMin: number;  // %
   cryptoMax: number;  // %
 };
+
+type Candle = { t: number; open: number; high: number; low: number; close: number };
 
 const SETTINGS_KEY = "stifyy_settings_range_v2";
 
@@ -111,11 +113,11 @@ const saveSettings = (s: Settings) => {
 
 export default function Page() {
   /** Intro-uri în lanț: DarkWebIntro -> IntroLogin -> Greeting */
-  const [showPrelude, setShowPrelude] = useState(true);      // DarkWebIntro (dark web)
-  const [showMainIntro, setShowMainIntro] = useState(false); // IntroLogin (Stifyy Wade)
+  const [showPrelude, setShowPrelude] = useState(true);      // DarkWebIntro
+  const [showMainIntro, setShowMainIntro] = useState(false); // IntroLogin
   const [showGreeting, setShowGreeting] = useState(false);   // Toast după intro
 
-  // Opțional: query ?intro=1 ca să forțezi IntroLogin dacă vrei să sari peste prelude
+  // Opțional: query ?intro=1 ca să forțezi IntroLogin (debug)
   const [forceIntro, setForceIntro] = useState(false);
   useEffect(() => {
     try {
@@ -149,18 +151,17 @@ export default function Page() {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [hash, setHash] = useState<string>("");
 
-  // pierdere aleasă RANDOM ÎNTREAGĂ pe sesiune — salvată și ca fracție
-  const chosenLossPctRef = useRef<number>(0); // întreg %
-  const lossFixedRef = useRef<number>(0);     // fracție 0..1
-  const processedFracRef = useRef<number>(0);
+  // “Rata de Conversie” random legată de lumânări — media L_i
+  const lossSumRef = useRef<number>(0);    // sumă L_i (în procente)
+  const lossCountRef = useRef<number>(0);  // număr L_i
+  const currentAvgLossPct = () => lossCountRef.current > 0 ? (lossSumRef.current / lossCountRef.current) : 0;
+  const currentLossFrac = () => currentAvgLossPct() / 100;
 
-  // timer (resume corect)
+  const processedFracRef = useRef<number>(0);
   const baseStartMsRef = useRef<number>(0);
 
   // chart
-  const [candles, setCandles] = useState<
-    { t: number; open: number; high: number; low: number; close: number }[]
-  >([]);
+  const [candles, setCandles] = useState<Candle[]>([]);
   const rafRef = useRef<number | null>(null);
 
   /** TRANSACTIONS */
@@ -177,21 +178,39 @@ export default function Page() {
     feeDirtyReturn?: number;
   }>({ visible: false, mode: "FINAL", cleanAmount: 0, dirtyReturn: 0, feeTransfer: 0, feeDirtyReturn: 0 });
 
-  // PREVINE MULTI-CLICK în pop-up
   const [modalBusy, setModalBusy] = useState<boolean>(false);
 
   /** UTILS */
   const fmt = (n: number) =>
     n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n.toFixed(2);
 
-  /** Intervalele curente */
+  /** Intervalele curente (din Settings) */
   const rangeFor = (m: Market) =>
     m === "BURSA"
       ? { min: settings.bursaMin, max: settings.bursaMax }
       : { min: settings.cryptoMin, max: settings.cryptoMax };
 
+  /** Mapare lumânare -> L_i (pierdere instantanee %) în intervalul pieței curente */
+  const lossFromCandle = (c: Candle, m: Market) => {
+    const { min, max } = rangeFor(m);
+    const lo = Math.min(min, max), hi = Math.max(min, max);
+    // normalize close din [60..100] -> [0..1]
+    let t = (c.close - 60) / 40;
+    t = clamp(t, 0, 1);
+    // invers: close mare => pierdere mică
+    t = 1 - t;
+    // jitter din corp/fitil pentru realism (mic)
+    const body = Math.abs(c.close - c.open);
+    const wick = c.high - c.low;
+    const jitter = (body * 0.06 + wick * 0.03) * (Math.random() < 0.5 ? -1 : 1);
+    // mapare în [lo..hi] + jitter
+    let li = lo + t * (hi - lo) + jitter;
+    li = clamp(li, lo, hi);
+    return li; // păstrăm zecimalele intern; afișăm întreg
+  };
+
   /** CANDLE GENERATOR */
-  const nextCandle = (prev: any, marketSel: Market) => {
+  const nextCandle = (prev: Candle | null, marketSel: Market): Candle => {
     const base = prev ? prev.close : 80;
     const vol = marketSel === "BURSA" ? 0.6 : 1.6;
     const delta = (Math.random() - 0.5) * 2 * vol;
@@ -275,7 +294,7 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, progressPct, market]);
 
-  /** LOOP: doar progres (loss rămâne cel ales) */
+  /** LOOP: doar progres; la fiecare lumânare nouă actualizăm media L_i */
   useEffect(() => {
     if (!isRunning) return;
 
@@ -290,9 +309,17 @@ export default function Page() {
       processedFracRef.current = frac;
       setProgressPct(frac * 100);
 
-      // candles „însuflețite”
+      // adăugăm lumânări din când în când
       if (!candles.length || Math.random() < 0.7) {
-        setCandles((prev) => [...prev, nextCandle(prev[prev.length - 1] || null, market)].slice(-160));
+        setCandles((prev) => {
+          const last = prev[prev.length - 1] || null;
+          const nc = nextCandle(last, market);
+          // calculează L_i din lumânarea nouă și actualizează media
+          const li = lossFromCandle(nc, market);
+          lossSumRef.current += li;
+          lossCountRef.current += 1;
+          return [...prev, nc].slice(-160);
+        });
       }
 
       if (frac < 1 && isRunning) {
@@ -318,11 +345,9 @@ export default function Page() {
     // REȚINEM BANII LA START (escrow)
     setDirtyMoney((d) => d - amount);
 
-    // Alege RANDOM ÎNTREG din intervalul pieței și păstrează pe toată sesiunea
-    const { min, max } = rangeFor(market);
-    const chosen = randInt(Math.min(min, max), Math.max(min, max));
-    chosenLossPctRef.current = chosen;
-    lossFixedRef.current = chosen / 100;
+    // Resetăm rata medie (nu mai alegem nimic la Start)
+    lossSumRef.current = 0;
+    lossCountRef.current = 0;
 
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
@@ -331,20 +356,19 @@ export default function Page() {
     setProgressPct(0);
     setIsRunning(true);
 
-    // Notă start: folosim Rata Conversie (inversă) = pierderea (nu 100 - pierdere)
     pushTx({
       id: uuidv4(),
       ts: Date.now(),
       type: "PROCESS_START",
       market,
       amountDirty: amount,
-      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Rata Conversie: ${chosen}%.`,
+      note: `Start procesare ${market} — reținut $${fmt(amount)} din Murdari. Rata curentă pornește din grafic.`,
     });
   };
 
   const openPayoutModalEarly = () => {
     const frac = processedFracRef.current;
-    const loss = lossFixedRef.current;
+    const loss = currentLossFrac(); // media până acum (0..1)
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
@@ -364,7 +388,9 @@ export default function Page() {
   };
 
   const openPayoutModalFinal = () => {
-    const finalLoss = lossFixedRef.current;
+    // Rata finală (media tuturor L_i)
+    const finalLossPct = currentAvgLossPct();
+    const finalLoss = finalLossPct / 100;
     const cleanFinal = amount * (1 - finalLoss);
     const feeTransfer = cleanFinal * 0.04;
 
@@ -407,7 +433,6 @@ export default function Page() {
     const { mode, cleanAmount, dirtyReturn } = payoutModal;
 
     if (mode === "FINAL") {
-      // murdarii au fost deja reținuți la start
       setCleanMoney((c) => c + cleanAmount);
       pushTx({
         id: uuidv4(),
@@ -415,12 +440,12 @@ export default function Page() {
         type: "PROCESS_COMPLETE",
         market,
         amountClean: cleanAmount,
-        note: `Final 100% — CASH.`,
+        note: `Final 100% — CASH. Rată finală: ${Math.round(currentAvgLossPct())}%.`,
       });
       finishAndClose();
       resetSession();
     } else {
-      // EARLY: curat procesat → Cash; murdar neprocesat → se întoarce (−4%)
+      // EARLY
       setCleanMoney((c) => c + cleanAmount);
       setDirtyMoney((d) => d + dirtyReturn);
       pushTx({
@@ -429,7 +454,7 @@ export default function Page() {
         type: "CASH_OUT",
         market,
         amountClean: cleanAmount,
-        note: `Early CASH — curat ${fmt(cleanAmount)}.`,
+        note: `Early CASH — curat ${fmt(cleanAmount)} (rata curentă ~ ${Math.round(currentAvgLossPct())}%).`,
       });
       pushTx({
         id: uuidv4(),
@@ -460,7 +485,7 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Final 100% → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
+        note: `Final 100% → Transfer Bancar: net $${fmt(net)} (taxa 4%: $${fmt(feeTransfer)}). Rată finală: ${Math.round(currentAvgLossPct())}%.`,
       });
       finishAndClose();
       resetSession();
@@ -474,7 +499,7 @@ export default function Page() {
         type: "BANK_TRANSFER",
         market,
         amountClean: net,
-        note: `Early → Transfer Bancar: net $${fmt(net)} (pierdere taxa 4%: $${fmt(feeTransfer)}).`,
+        note: `Early → Transfer Bancar: net $${fmt(net)} (taxa 4%: $${fmt(feeTransfer)}). Rată curentă ~ ${Math.round(currentAvgLossPct())}%.`,
       });
       pushTx({
         id: uuidv4(),
@@ -502,12 +527,13 @@ export default function Page() {
     setProgressPct(0);
     setCandles([]);
     processedFracRef.current = 0;
-    lossFixedRef.current = 0;
-    chosenLossPctRef.current = 0;
+    // reset rata medie
+    lossSumRef.current = 0;
+    lossCountRef.current = 0;
     setHash("");
   };
 
-  /** SIMULARE TAB (intervale întregi aleatoare) */
+  /** SIMULARE TAB (rămâne pe mecanismul vechi; poți cere update separat dacă vrei identic cu runtime) */
   const [simMarket, setSimMarket] = useState<Market>("CRYPTO");
   const [simAmount, setSimAmount] = useState<number>(1_000_000);
   const [simRuns, setSimRuns] = useState<number>(50);
@@ -526,6 +552,7 @@ export default function Page() {
   } | null>(null);
 
   const runSimulation = () => {
+    // Păstrat simplu (ca înainte). Dacă vrei și aici “din lumânări”, pot adapta.
     const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
     const { min, max } = rangeFor(simMarket);
     const a = Math.min(min, max), b = Math.max(min, max);
@@ -593,7 +620,7 @@ export default function Page() {
       {showPrelude && (
         <DarkWebIntro
           showOnce={false}
-          username="DD169cm"
+          username="D169cm"
           onFinish={() => {
             setShowPrelude(false);
             setShowMainIntro(true);
@@ -738,10 +765,7 @@ export default function Page() {
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
-                  // Rata Conversie (inversă) = pierderea fixă a sesiunii
-                  <>Rata Conversie: <b style={{ color: "#34d399" }}>
-                    {chosenLossPctRef.current || 0}%
-                  </b></>
+                  <>Rata curentă: <b style={{ color: "#34d399" }}>{Math.round(currentAvgLossPct())}%</b></>
                 ) : (
                   <>Interval: <b style={{ color: "#34d399" }}>
                     {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
@@ -753,9 +777,9 @@ export default function Page() {
             <SessionPanel
               amount={amount}
               processedFrac={processedFracRef.current}
-              currentLoss={lossFixedRef.current || (rangeFor(market).min/100)}
+              currentLoss={currentLossFrac()}
               fmt={fmt}
-              lossPctInteger={chosenLossPctRef.current || Math.min(...Object.values(rangeFor(market)))}
+              lossPctInteger={Math.round(currentAvgLossPct())}
             />
           </div>
 
@@ -875,7 +899,7 @@ export default function Page() {
                   style={{ ...styles.input, width: "100%" }}
                 />
               </div>
-              <div style={styles.hint}>Se alege aleator un <b>întreg</b> între aceste valori la Start.</div>
+              <div style={styles.hint}>Se mapează din grafic (close 60–100) invers în acest interval.</div>
             </div>
             <div style={styles.settingsBox}>
               <div style={styles.settingsLabel}>CRYPTO — interval (%)</div>
@@ -903,7 +927,7 @@ export default function Page() {
                   style={{ ...styles.input, width: "100%" }}
                 />
               </div>
-              <div style={styles.hint}>Ex.: 20–40 → sistemul alege 20..40% (întreg).</div>
+              <div style={styles.hint}>Close mai mare ⇒ pierdere mai mică. Media L_i dă rata finală.</div>
             </div>
           </div>
 
@@ -927,7 +951,7 @@ export default function Page() {
             </button>
           </div>
           <div style={{ marginTop: 10, color: "#94a3b8", fontSize: 12 }}>
-            Valorile alese se păstrează pe toată sesiunea curentă. Procentele se afișează fără zecimale.
+            Valorile alese se păstrează pe toată sesiunea curentă.
           </div>
         </main>
       )}
@@ -1004,9 +1028,9 @@ export default function Page() {
 function SessionPanel({
   amount,
   processedFrac,
-  currentLoss,         // fracție 0..1
+  currentLoss,         // fracție 0..1 (media curentă din lumânări)
   fmt,
-  lossPctInteger,      // pierdere întreagă (%)
+  lossPctInteger,      // afiș pentru % întreg
 }: {
   amount: number;
   processedFrac: number;
@@ -1021,13 +1045,8 @@ function SessionPanel({
   const totalIfEarlyNow = cleanNow + dirtyReturnIfEarly;
   const profitOnProcessedNow = cleanNow - processedAmt;
 
-  // Rata Conversie (inversă) = pierderea curentă în %
-  const conversionPct = (() => {
-    const byFrac = Math.round(currentLoss * 100);
-    const byIntFallback = lossPctInteger || 0;
-    const val = Number.isFinite(byFrac) && byFrac >= 0 ? byFrac : byIntFallback;
-    return Math.max(0, val);
-  })();
+  // Rata Conversie curentă (în %)
+  const conversionPct = Math.max(0, lossPctInteger || 0);
 
   return (
     <div style={styles.panel} className="panel-elevated ui-card gradient-border">
