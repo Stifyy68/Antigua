@@ -151,11 +151,18 @@ export default function Page() {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [hash, setHash] = useState<string>("");
 
-  // “Rata de Conversie” random legată de lumânări — media L_i
+  // “Rata de Conversie” din lumânări
+  // - final/early payout: media aritmetică (stabilă și corectă)
+  // - UI (curent): EWMA mai reactivă, pentru variabilitate
   const lossSumRef = useRef<number>(0);    // sumă L_i (în procente)
   const lossCountRef = useRef<number>(0);  // număr L_i
-  const currentAvgLossPct = () => lossCountRef.current > 0 ? (lossSumRef.current / lossCountRef.current) : 0;
-  const currentLossFrac = () => currentAvgLossPct() / 100;
+  const lossEwmaRef = useRef<number>(0);   // EWMA în procente
+  const hasEwmaRef = useRef<boolean>(false);
+
+  const currentAvgLossPct = () => (lossCountRef.current > 0 ? (lossSumRef.current / lossCountRef.current) : 0);
+  const currentDisplayLossPct = () => (hasEwmaRef.current ? lossEwmaRef.current : currentAvgLossPct());
+  const currentLossFracForPayout = () => currentAvgLossPct() / 100; // payout folosește media stabilă
+  const currentLossFracForUI = () => currentDisplayLossPct() / 100; // UI afisează EWMA
 
   const processedFracRef = useRef<number>(0);
   const baseStartMsRef = useRef<number>(0);
@@ -190,33 +197,52 @@ export default function Page() {
       ? { min: settings.bursaMin, max: settings.bursaMax }
       : { min: settings.cryptoMin, max: settings.cryptoMax };
 
-  /** Mapare lumânare -> L_i (pierdere instantanee %) în intervalul pieței curente */
+  /** Mapare lumânare -> L_i (pierdere instantanee %) în intervalul pieței curente, cu variabilitate mai mare */
   const lossFromCandle = (c: Candle, m: Market) => {
     const { min, max } = rangeFor(m);
     const lo = Math.min(min, max), hi = Math.max(min, max);
+    const span = hi - lo || 1;
+
     // normalize close din [60..100] -> [0..1]
     let t = (c.close - 60) / 40;
     t = clamp(t, 0, 1);
     // invers: close mare => pierdere mică
     t = 1 - t;
-    // jitter din corp/fitil pentru realism (mic)
-    const body = Math.abs(c.close - c.open);
-    const wick = c.high - c.low;
-    const jitter = (body * 0.06 + wick * 0.03) * (Math.random() < 0.5 ? -1 : 1);
-    // mapare în [lo..hi] + jitter
-    let li = lo + t * (hi - lo) + jitter;
+
+    // bază în [lo..hi]
+    let base = lo + t * span;
+
+    // direcție: bearish -> crește pierderea, bullish -> scade
+    const dir = (c.open - c.close) / 40; // ~ -1..1
+    const dirAdj = dir * span * 0.35;    // impact mai pronunțat
+
+    // jitter mai puternic, legat de wick/corp și cu componentă aleatoare
+    const body = Math.abs(c.close - c.open); // ~0..vol
+    const wick = c.high - c.low;             // ~0..(vol + extra)
+    const volFactor = clamp((wick + body) / 8, 0, 1); // 0..1
+    const noise = (Math.random() * 2 - 1) * span * (0.12 + volFactor * 0.22); // până la ~34% din span
+
+    let li = base + dirAdj + noise;
     li = clamp(li, lo, hi);
-    return li; // păstrăm zecimalele intern; afișăm întreg
+    return li; // păstrăm zecimalele intern; afișăm la întreg
   };
 
-  /** CANDLE GENERATOR */
+  /** CANDLE GENERATOR — CRYPTO mai volatil + impulsuri ocazionale */
   const nextCandle = (prev: Candle | null, marketSel: Market): Candle => {
     const base = prev ? prev.close : 80;
-    const vol = marketSel === "BURSA" ? 0.6 : 1.6;
-    const delta = (Math.random() - 0.5) * 2 * vol;
+
+    // Volatilitate mai mare pentru CRYPTO
+    let volBase = marketSel === "BURSA" ? 0.9 : 2.8;
+    let delta = (Math.random() - 0.5) * 2 * volBase;
+
+    // impuls ocazional pe crypto (întărește variabilitatea)
+    if (marketSel === "CRYPTO" && Math.random() < 0.22) {
+      delta *= 1.6;
+    }
+
     const open = base;
     const close = clamp(open + delta, 60, 100);
-    const wick = Math.abs(delta) + Math.random() * (vol * 0.6);
+    const wick = Math.abs(delta) + Math.random() * (volBase * 0.9);
     const high = clamp(Math.max(open, close) + Math.random() * wick, 60, 100);
     const low = clamp(Math.min(open, close) - Math.random() * wick, 60, 100);
     const tPlot = processedFracRef.current * 100;
@@ -294,7 +320,7 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candles, progressPct, market]);
 
-  /** LOOP: doar progres; la fiecare lumânare nouă actualizăm media L_i */
+  /** LOOP: progres + la fiecare lumânare nouă -> actualizezi media (payout) și EWMA (UI) */
   useEffect(() => {
     if (!isRunning) return;
 
@@ -314,10 +340,22 @@ export default function Page() {
         setCandles((prev) => {
           const last = prev[prev.length - 1] || null;
           const nc = nextCandle(last, market);
-          // calculează L_i din lumânarea nouă și actualizează media
+          // calculează L_i din lumânarea nouă
           const li = lossFromCandle(nc, market);
+
+          // media aritmetică pentru payout (stabilă)
           lossSumRef.current += li;
           lossCountRef.current += 1;
+
+          // EWMA pentru UI (variabilă)
+          const alpha = 0.28; // reactivitate: mai mare => mai variabil
+          if (hasEwmaRef.current) {
+            lossEwmaRef.current = alpha * li + (1 - alpha) * lossEwmaRef.current;
+          } else {
+            lossEwmaRef.current = li;
+            hasEwmaRef.current = true;
+          }
+
           return [...prev, nc].slice(-160);
         });
       }
@@ -345,9 +383,11 @@ export default function Page() {
     // REȚINEM BANII LA START (escrow)
     setDirtyMoney((d) => d - amount);
 
-    // Resetăm rata medie (nu mai alegem nimic la Start)
+    // Resetăm ratele
     lossSumRef.current = 0;
     lossCountRef.current = 0;
+    hasEwmaRef.current = false;
+    lossEwmaRef.current = 0;
 
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
@@ -368,7 +408,7 @@ export default function Page() {
 
   const openPayoutModalEarly = () => {
     const frac = processedFracRef.current;
-    const loss = currentLossFrac(); // media până acum (0..1)
+    const loss = currentLossFracForPayout(); // media până acum (0..1)
     const processed = amount * frac;
     const cleanProcessed = processed * (1 - loss);
     const unprocessed = amount - processed;
@@ -527,13 +567,15 @@ export default function Page() {
     setProgressPct(0);
     setCandles([]);
     processedFracRef.current = 0;
-    // reset rata medie
+    // reset rate
     lossSumRef.current = 0;
     lossCountRef.current = 0;
+    hasEwmaRef.current = false;
+    lossEwmaRef.current = 0;
     setHash("");
   };
 
-  /** SIMULARE TAB (rămâne pe mecanismul vechi; poți cere update separat dacă vrei identic cu runtime) */
+  /** SIMULARE TAB (nemodificat) */
   const [simMarket, setSimMarket] = useState<Market>("CRYPTO");
   const [simAmount, setSimAmount] = useState<number>(1_000_000);
   const [simRuns, setSimRuns] = useState<number>(50);
@@ -552,9 +594,8 @@ export default function Page() {
   } | null>(null);
 
   const runSimulation = () => {
-    // Păstrat simplu (ca înainte). Dacă vrei și aici “din lumânări”, pot adapta.
-    const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
     const { min, max } = rangeFor(simMarket);
+    const runs = Math.max(1, Math.min(100_001, Math.floor(simRuns)));
     const a = Math.min(min, max), b = Math.max(min, max);
 
     const rows: SimRow[] = new Array(runs);
@@ -765,7 +806,7 @@ export default function Page() {
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
-                  <>Rata curentă: <b style={{ color: "#34d399" }}>{Math.round(currentAvgLossPct())}%</b></>
+                  <>Rata curentă: <b style={{ color: "#34d399" }}>{Math.round(currentDisplayLossPct())}%</b></>
                 ) : (
                   <>Interval: <b style={{ color: "#34d399" }}>
                     {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
@@ -777,9 +818,9 @@ export default function Page() {
             <SessionPanel
               amount={amount}
               processedFrac={processedFracRef.current}
-              currentLoss={currentLossFrac()}
+              currentLoss={currentLossFracForUI()}
               fmt={fmt}
-              lossPctInteger={Math.round(currentAvgLossPct())}
+              lossPctInteger={Math.round(currentDisplayLossPct())}
             />
           </div>
 
@@ -927,7 +968,7 @@ export default function Page() {
                   style={{ ...styles.input, width: "100%" }}
                 />
               </div>
-              <div style={styles.hint}>Close mai mare ⇒ pierdere mai mică. Media L_i dă rata finală.</div>
+              <div style={styles.hint}>Close mai mare ⇒ pierdere mai mică. UI folosește EWMA pentru a fi mai “vie”.</div>
             </div>
           </div>
 
@@ -1028,9 +1069,9 @@ export default function Page() {
 function SessionPanel({
   amount,
   processedFrac,
-  currentLoss,         // fracție 0..1 (media curentă din lumânări)
+  currentLoss,         // fracție 0..1 (EWMA pentru UI)
   fmt,
-  lossPctInteger,      // afiș pentru % întreg
+  lossPctInteger,      // afiș pentru % întreg (EWMA)
 }: {
   amount: number;
   processedFrac: number;
@@ -1044,9 +1085,6 @@ function SessionPanel({
   const dirtyReturnIfEarly = unprocessed * 0.96;
   const totalIfEarlyNow = cleanNow + dirtyReturnIfEarly;
   const profitOnProcessedNow = cleanNow - processedAmt;
-
-  // Rata Conversie curentă (în %)
-  const conversionPct = Math.max(0, lossPctInteger || 0);
 
   return (
     <div style={styles.panel} className="panel-elevated ui-card gradient-border">
@@ -1062,7 +1100,7 @@ function SessionPanel({
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
       <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Rata Conversie: <b style={{ color: "#34d399" }}>{conversionPct}%</b>
+        Rata Conversie: <b style={{ color: "#34d399" }}>{lossPctInteger}%</b>
       </div>
     </div>
   );
