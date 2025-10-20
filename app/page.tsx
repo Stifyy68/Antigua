@@ -273,7 +273,10 @@ export default function Page() {
       ctx.stroke();
     }
 
-    if (!candles.length) return;
+    if (!candles.length) {
+      drawProgressBar(ctx, W, H, progressPct); // rail vizibil chiar și fără lumânări
+      return;
+    }
 
     const pad = 14;
     const plotW = W - pad * 2;
@@ -310,10 +313,47 @@ export default function Page() {
       ctx.strokeRect(x, top, candleW, height);
     });
 
-    // progress (în canvas — pentru continuitate vizuală)
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    ctx.fillRect(0, H - 6, (W * progressPct) / 100, 6);
+    // Progress bar – mutată mai sus (nu mai atinge marginea de jos)
+    drawProgressBar(ctx, W, H, progressPct);
   };
+
+  // Helper: bară de progres poziționată mai sus (nu cade sub acest prag)
+  function drawProgressBar(ctx: CanvasRenderingContext2D, W: number, H: number, pct: number) {
+    const leftPad = 12;
+    const rightPad = 12;
+    const railW = W - leftPad - rightPad;
+    const railH = 8;
+
+    // Poziție Y fixată mai sus: ~88% din înălțime (ajustează între 0.85–0.92 dacă vrei)
+    const railY = Math.round(H * 0.88);
+
+    // Rail
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    roundRect(ctx, leftPad, railY, railW, railH, 4);
+    ctx.fill();
+
+    // Progress
+    const progW = Math.max(0, Math.min(railW, (railW * pct) / 100));
+    const grad = ctx.createLinearGradient(leftPad, 0, leftPad + progW, 0);
+    grad.addColorStop(0, "#1dd1a1");
+    grad.addColorStop(1, "#22c55e");
+    ctx.fillStyle = grad;
+    roundRect(ctx, leftPad, railY, progW, railH, 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+    const rr = Math.min(r, h / 2, w / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
 
   useEffect(() => {
     drawChart();
@@ -799,10 +839,7 @@ export default function Page() {
                 style={{ width: "100%", height: 380, borderRadius: 8 }}
                 className="canvas-glow"
               />
-              {/* Progress rail sincronizat 1:1 (transform, fără tranziții) */}
-              <div className="progress-rail">
-                <div className="progress-glow" style={{ transform: `scaleX(${progressPct / 100})` }} />
-              </div>
+              {/* Eliminat progress-rail-ul DOM de jos; acum bara e desenată în canvas mai sus */}
               <div style={{ marginTop: 8, color: "#94a3b8" }}>
                 Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
                 {isRunning ? (
