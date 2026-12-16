@@ -93,12 +93,12 @@ export default function IntroLogin({
     }
 
     // Config: mai lent + ~2s extra în total
-    const userMin = 140, userMax = 220; // ms per caracter din username (mai lent)
-    const passMin = 90,  passMax = 130; // ms per bullet din parolă (mai lent)
+    const userMin = 85, userMax = 130; // ms per caracter din username (mai lent)
+    const passMin = 55,  passMax = 80;  // ms per bullet din parolă (mai lent)
     const passTotal = 15;               // bullets parolă (ușor mai multe)
-    const connectingDelay = 700;        // ms
-    const verifyingDelay  = 2000;       // ms (prelungit)
-    const grantedHold     = 900;        // ms (pauză finală)
+    const connectingDelay = 400;        // ms
+    const verifyingDelay  = 1000;       // ms (prelungit)
+    const grantedHold     = 650;        // ms (pauză finală)
 
     setPhase("typingUser");
     setCaretInUser(true);
@@ -128,16 +128,16 @@ export default function IntroLogin({
             const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
               setPassLen((len) => len + 1);
-              sfx.tick();
+              sfx.dot();
               p++;
               typePass();
             }, delay);
             timers.current.push(id as unknown as number);
           } else {
             // Stări intermediare
-            setPhase("connecting"); setStatus("Connecting…");
+            sfx.enter(); setPhase("connecting"); setStatus("Connecting…");
             const idA = window.setTimeout(() => {
-              setPhase("verifying"); setStatus("Verifying…");
+              sfx.blip(3); setPhase("verifying"); setStatus("Verifying…");
               const idB = window.setTimeout(() => {
                 setPhase("granted"); setStatus("Access Granted"); sfx.grant();
                 const idC = window.setTimeout(() => {

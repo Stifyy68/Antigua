@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { sfx } from "./sfx";
+import { sfx, isSfxOn, audioReady } from "./sfx";
 
 type Phase = "icon" | "code" | "login" | "grid" | "done";
 
@@ -11,8 +11,8 @@ export default function DarkWebIntro({
   onFinish,
   username = "D169cm",              // contul pentru login dark web (actualizat)
   // Timings
-  iconDuration = 1600,              // ms: icon stage
-  codeDuration = 3800,              // ms: durata pentru codul verde
+  iconDuration = 1200,              // ms: icon stage
+  codeDuration = 2400,              // ms: durata pentru codul verde
   reduceMotionFastExit = 350,       // ms pentru prefers-reduced-motion
   // Banner “DARK WEB”
   darkBannerText = "DARK WEB",
@@ -40,6 +40,8 @@ export default function DarkWebIntro({
   // banner
   const [showBanner, setShowBanner] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [started, setStarted] = useState(false);
+  const startedRef = useRef(false);
 
   // grid states
   const gridRows = 3;
@@ -93,7 +95,18 @@ export default function DarkWebIntro({
     }
     setActive(true);
 
+    // Ecran de start: browserul permite sunet doar după un click / tastă.
+    // Dacă sunetul e deja permis (sau oprit de utilizator) pornim direct.
+    if (reduceMotion || !isSfxOn() || audioReady()) {
+      startedRef.current = true;
+      setStarted(true);
+    }
+
     const onKey = (e: KeyboardEvent) => {
+      if (!startedRef.current) {
+        startNow();
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === "s" || k === "enter" || k === "escape") skipAll();
     };
@@ -105,6 +118,13 @@ export default function DarkWebIntro({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const startNow = () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    window.setTimeout(() => sfx.boot(), 90); // lasă contextul audio să se trezească
+    setStarted(true);
+  };
 
   const finish = () => {
     if (showOnce) {
@@ -125,7 +145,7 @@ export default function DarkWebIntro({
 
   // Phase driver
   useEffect(() => {
-    if (!active) return;
+    if (!active || !started) return;
 
     if (reduceMotion) {
       // Path rapid pentru accesibilitate
@@ -155,6 +175,9 @@ export default function DarkWebIntro({
       Math.max(250, Math.floor(iconDuration * 0.7) + darkBannerHold)
     );
     timers.current.push(tBannerShow as unknown as number, tBannerHide as unknown as number);
+    // click-ul cursorului pe icon
+    const tIconClick = window.setTimeout(() => sfx.click(), 950);
+    timers.current.push(tIconClick as unknown as number);
 
     const t1 = window.setTimeout(() => {
       setPhase("code");
@@ -167,7 +190,7 @@ export default function DarkWebIntro({
     timers.current.push(t1 as unknown as number);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, started]);
 
   // Login auto-typing, apoi grid
   const playLoginThenGrid = () => {
@@ -179,14 +202,14 @@ export default function DarkWebIntro({
     const chars = Array.from(username ?? "");
     let i = 0;
 
-    const userMin = 120,
-      userMax = 200; // ms per char
-    const passMin = 80,
-      passMax = 120;
+    const userMin = 65,
+      userMax = 105; // ms per char
+    const passMin = 42,
+      passMax = 68;
     const passTotal = 12;
-    const connectingDelay = 600;
-    const verifyingDelay = 1200;
-    const grantedHold = 650;
+    const connectingDelay = 300;
+    const verifyingDelay = 650;
+    const grantedHold = 450;
 
     const typeUser = () => {
       if (i < chars.length) {
@@ -208,16 +231,18 @@ export default function DarkWebIntro({
             const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
               setPassLen((len) => len + 1);
-              sfx.tick();
+              sfx.dot();
               p++;
               typePass();
             }, delay);
             timers.current.push(id as unknown as number);
           } else {
             // statuses
+            sfx.enter();
             setStatus("Connecting…");
             const idA = window.setTimeout(() => {
               setStatus("Verifying…");
+              sfx.blip(3);
               const idB = window.setTimeout(() => {
                 setStatus("Access Granted");
                 sfx.grant();
@@ -307,9 +332,9 @@ export default function DarkWebIntro({
     };
     const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
-    const segDur = 980;                       // ms per folder
+    const segDur = 400;                       // ms per folder
     const totalDur = segDur * (pts.length - 1);
-    const settle = 280;                       // ms de aliniere finală înainte de click
+    const settle = 200;                       // ms de aliniere finală înainte de click
     let cx = pts[0].x, cy = pts[0].y;
     let hovered = -1;
     let clicked = false;
@@ -331,7 +356,7 @@ export default function DarkWebIntro({
       if (h !== hovered) {
         hovered = h;
         setHoveredTile(h === -1 ? null : h);
-        if (h !== -1) sfx.blip();
+        if (h !== -1) sfx.blip(h);
       }
     };
 
@@ -356,7 +381,7 @@ export default function DarkWebIntro({
           setLeaving(true);
           const out = window.setTimeout(() => finish(), 420);
           timers.current.push(out as unknown as number);
-        }, 900);
+        }, 650);
         timers.current.push(id2 as unknown as number, id3 as unknown as number);
       }, 110);
       timers.current.push(id1 as unknown as number);
@@ -413,7 +438,7 @@ export default function DarkWebIntro({
       role="dialog"
       aria-modal="true"
       aria-label="Dark Web Prelude"
-      onClick={skipAll}
+      onClick={() => (startedRef.current ? skipAll() : startNow())}
       style={S.backdrop}
       className={`dw-root ${leaving ? "leaving" : ""}`}
     >
@@ -438,7 +463,7 @@ export default function DarkWebIntro({
         <span className="live-dot" />
         <span>SECURE LINK</span>
         <span className="sep">/</span>
-        <span className="dim">{phaseLabel[phase]}</span>
+        <span className="dim">{started ? phaseLabel[phase] : "Standby"}</span>
       </div>
       <div className="hud hud-tr mono">
         <kbd>S</kbd><span className="dim">skip</span>
@@ -451,8 +476,21 @@ export default function DarkWebIntro({
         ))}
       </div>
 
+      {/* Flash scurt la fiecare schimbare de fază */}
+      {started && <div key={phase} className="flash" />}
+
+      {/* Ecran de start (deblochează sunetul) */}
+      {!started && (
+        <div className="stage gate">
+          <div className="gate-orb"><OnionMark size={56} /></div>
+          <div className="gate-title mono">DARK NODE <span className="dim">//</span> STANDBY</div>
+          <button type="button" className="gate-btn">Inițializează conexiunea</button>
+          <div className="gate-hint mono"><kbd>click</kbd> sau orice tastă <span className="dim">· sunet activat</span></div>
+        </div>
+      )}
+
       {/* Phase: desktop icon */}
-      {phase === "icon" && (
+      {started && phase === "icon" && (
         <div className="stage stage-icon">
           <div className="desk">
             <div className="win-bar"><i /><i /><i /><span className="mono">desktop · session 0x7f3a</span></div>
@@ -470,10 +508,10 @@ export default function DarkWebIntro({
       )}
 
       {/* Phase: code stream */}
-      {phase === "code" && <CodeStream duration={codeDuration} hiddenLine="Stifyy Reghele" />}
+      {started && phase === "code" && <CodeStream duration={codeDuration} hiddenLine="Stifyy Reghele" />}
 
       {/* Phase: dark web login */}
-      {phase === "login" && (
+      {started && phase === "login" && (
         <div className="stage stage-login">
           <div className={`login-shell glass ${loginLvl === 3 ? "granted" : ""}`}>
             <div className="win-bar"><i /><i /><i /><span className="mono">gateway.onion · tty1</span></div>
@@ -516,7 +554,7 @@ export default function DarkWebIntro({
       )}
 
       {/* Phase: workspace 3x3 */}
-      {phase === "grid" && (
+      {started && phase === "grid" && (
         <div className="stage stage-grid">
           <div className="grid-wrap glass" ref={gridRef}>
             <div className="win-bar">
@@ -652,6 +690,11 @@ function CodeStream({
     lines[idx] = `${lines[idx]}    /* ${hiddenLine} */`;
     return lines;
   }, [hiddenLine]);
+
+  useEffect(() => {
+    const stop = sfx.stream();
+    return () => stop();
+  }, []);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -846,7 +889,7 @@ kbd { font: inherit; border: 1px solid var(--gl); border-bottom-width: 2px; bord
 .fake-cursor { position: absolute; width: 20px; height: 26px; z-index: 5; left: 50%; top: 50%;
   background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'><path d='M2 1v20l5.2-4.8 3.6 8 3-1.4-3.6-7.8H18z' fill='white' stroke='black' stroke-width='1.4' stroke-linejoin='round'/></svg>") no-repeat center / contain;
   filter: drop-shadow(0 0 8px rgba(61,255,154,.55));
-  animation: moveCursor 1.2s ease-in-out .15s forwards, click .32s ease 1.38s forwards; }
+  animation: moveCursor .8s cubic-bezier(.45,.05,.3,1) .1s forwards, click .22s ease .93s forwards; }
 @keyframes moveCursor { 0% { left: 6%; top: 16%; transform: translate(-4px,-4px) scale(.96); } 100% { left: 50%; top: 50%; transform: translate(-4px,-4px) scale(1); } }
 @keyframes click { 0% { transform: translate(-4px,-4px) scale(1); } 50% { transform: translate(-4px,-4px) scale(.86); } 100% { transform: translate(-4px,-4px) scale(1); } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
@@ -920,6 +963,22 @@ kbd { font: inherit; border: 1px solid var(--gl); border-bottom-width: 2px; bord
 .cursor { position: absolute; z-index: 6; width: 20px; height: 26px; left: 0; top: 0; transform: translate(-9999px, -9999px); pointer-events: none; will-change: transform; transform-origin: 2px 1px; transition: scale .12s ease;
   background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'><path d='M2 1v20l5.2-4.8 3.6 8 3-1.4-3.6-7.8H18z' fill='white' stroke='black' stroke-width='1.4' stroke-linejoin='round'/></svg>") no-repeat center / contain;
   filter: drop-shadow(0 0 8px rgba(61,255,154,.5)); }
+
+/* ---------- gate + flash ---------- */
+.gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.gate-orb { width: 108px; height: 108px; border-radius: 28px; display: grid; place-items: center; color: var(--g);
+  background: linear-gradient(160deg, rgba(61,255,154,.18), rgba(3,18,12,.9) 60%); border: 1px solid var(--gl);
+  box-shadow: 0 0 0 0 rgba(61,255,154,.4), 0 18px 40px rgba(0,0,0,.5); animation: pulse 1.8s infinite; }
+.gate-orb svg { filter: drop-shadow(0 0 12px rgba(61,255,154,.8)); }
+.gate-title { font-size: 13px; letter-spacing: .32em; text-transform: uppercase; color: var(--ink); }
+.gate-btn { margin-top: 6px; height: 48px; padding: 0 28px; border-radius: 12px; border: 1px solid var(--gl); cursor: pointer;
+  background: rgba(61,255,154,.08); color: var(--g); font-weight: 700; letter-spacing: .2em; text-transform: uppercase; font-size: 12.5px;
+  box-shadow: 0 0 40px rgba(61,255,154,.12), inset 0 1px 0 rgba(255,255,255,.08); transition: background .2s, transform .15s, box-shadow .2s; }
+.gate-btn:hover { background: rgba(61,255,154,.16); transform: translateY(-1px); box-shadow: 0 0 56px rgba(61,255,154,.25); }
+.gate-hint { font-size: 11.5px; letter-spacing: .1em; color: var(--ink); display: flex; gap: 8px; align-items: center; }
+.flash { position: absolute; inset: 0; z-index: 8; pointer-events: none;
+  background: radial-gradient(60% 50% at 50% 50%, rgba(61,255,154,.28), transparent 70%); animation: flashOut .55s ease-out both; }
+@keyframes flashOut { from { opacity: 1; } to { opacity: 0; } }
 
 @media (max-width: 560px) {
   .crumbs { display: none; } .grid-3x3 { gap: 8px; } .folder-label { font-size: 10px; } .hud-bc .step { width: 34px; }
