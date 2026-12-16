@@ -746,7 +746,7 @@ export default function Page() {
     <div
       ref={rootRef}
       onMouseMove={onMouseMove}
-      className="app aurora has-spotlight animate-fade-in"
+      className="app aurora has-spotlight app-fade"
     >
       {/* 1) Dark Web Prelude (rulează automat la fiecare refresh) */}
       {showPrelude && (
