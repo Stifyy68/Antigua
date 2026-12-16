@@ -3,6 +3,8 @@
 const KEY = "stifyy_sfx_v1";
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let master: AudioNode | null = null;
+const keyBufs: Record<string, AudioBuffer[]> = {};
 
 function getCtx(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -11,6 +13,14 @@ function getCtx(): AudioContext | null {
       const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
+      // lanț master: compresor (ține volumul egal când se cumulează sunete) -> volum general
+      const comp = ctx!.createDynamicsCompressor();
+      comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 4;
+      comp.attack.value = 0.003; comp.release.value = 0.15;
+      const mg = ctx!.createGain();
+      mg.gain.value = 0.95;
+      comp.connect(mg); mg.connect(ctx!.destination);
+      master = comp;
     }
     if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
     return ctx;
@@ -56,6 +66,64 @@ function noise(c: AudioContext) {
   return noiseBuf;
 }
 
+/** O tastă mecanică sintetizată o singură dată: tranzient scurt + „thock” care coboară ușor în ton + rezonanță de carcasă. */
+function synthKey(c: AudioContext, f0: number, decay: number, amp: number, seed: number): AudioBuffer {
+  const sr = c.sampleRate;
+  const len = Math.floor(sr * 0.13);
+  const buf = c.createBuffer(1, len, sr);
+  const d = buf.getChannelData(0);
+  let x = seed * 9301 + 49297;
+  const rnd = () => { x = (x * 9301 + 49297) % 233280; return x / 233280 * 2 - 1; };
+  let prev = 0, phase = 0, phase2 = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sr;
+    // tranzient: zgomot trecut printr-un high-pass simplu, dispare în ~4ms
+    const n = rnd();
+    const hp = n - prev; prev = n;
+    const click = hp * Math.exp(-t / 0.0035) * 0.55;
+    // thock: sinus cu frecvența în scădere
+    const f = f0 * (1 - 0.35 * Math.min(1, t / 0.05));
+    phase += (2 * Math.PI * f) / sr;
+    const thock = Math.sin(phase) * Math.exp(-t / decay) * 0.9;
+    // rezonanță de plastic (mai sus, scurtă)
+    phase2 += (2 * Math.PI * (f0 * 4.6)) / sr;
+    const ring = Math.sin(phase2) * Math.exp(-t / 0.007) * 0.22;
+    d[i] = (click + thock + ring) * amp;
+  }
+  // normalizează vârful ca toate tastele să aibă același nivel
+  let peak = 0;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0) for (let i = 0; i < len; i++) d[i] = (d[i] / peak) * 0.9;
+  return buf;
+}
+
+function keyBuffers(c: AudioContext, kind: "key" | "enter" | "dot"): AudioBuffer[] {
+  if (!keyBufs[kind]) {
+    if (kind === "key") keyBufs[kind] = [186, 172, 200, 180].map((f, i) => synthKey(c, f, 0.02, 1, i + 1));
+    else if (kind === "enter") keyBufs[kind] = [112, 104].map((f, i) => synthKey(c, f, 0.04, 1, i + 11));
+    else keyBufs[kind] = [250, 236, 262].map((f, i) => synthKey(c, f, 0.014, 1, i + 21));
+  }
+  return keyBufs[kind];
+}
+
+let lastKey = -1;
+function playKey(kind: "key" | "enter" | "dot", vol: number, rate = 1) {
+  const c = running();
+  if (!c) return;
+  const bufs = keyBuffers(c, kind);
+  let i = Math.floor(Math.random() * bufs.length);
+  if (i === lastKey && bufs.length > 1) i = (i + 1) % bufs.length; // nu repeta aceeași variantă de două ori la rând
+  lastKey = i;
+  const src = c.createBufferSource();
+  src.buffer = bufs[i];
+  src.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
+  const g = c.createGain();
+  g.gain.value = vol * (0.92 + Math.random() * 0.16);
+  src.connect(g);
+  g.connect(master || c.destination);
+  src.start();
+}
+
 function tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number) {
   const c = running();
   if (!c) return;
@@ -68,7 +136,7 @@ function tone(freq: number, dur: number, type: OscillatorType, vol: number, when
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(c.destination);
+  o.connect(g); g.connect(master || c.destination);
   o.start(t); o.stop(t + dur + 0.03);
 }
 
@@ -88,21 +156,27 @@ function burst(freq: number, q: number, dur: number, vol: number, when = 0, freq
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f); f.connect(g); g.connect(c.destination);
+  src.connect(f); f.connect(g); g.connect(master || c.destination);
   src.start(t, Math.random() * 0.2, dur + 0.05);
 }
 
 export const sfx = {
   /** tastă mecanică (litere) */
-  tick() { burst(rand(2000, 3000), 1.3, 0.035, 0.16); tone(rand(140, 190), 0.05, "sine", 0.07); },
+  tick() { playKey("key", 0.55); },
   /** punct de parolă, mai moale */
-  dot() { burst(rand(3200, 4200), 2, 0.025, 0.09); tone(rand(220, 260), 0.04, "sine", 0.04); },
+  dot() { playKey("dot", 0.4); },
   /** Enter / confirmare tastă mare */
-  enter() { burst(1500, 1, 0.06, 0.2); tone(100, 0.11, "sine", 0.12); tone(60, 0.14, "sine", 0.08, 0.01); },
+  enter() { playKey("enter", 0.8); },
   /** hover pe folder; tonul urcă cu indexul */
-  blip(i = 0) { tone(480 + i * 48, 0.09, "sine", 0.05); tone((480 + i * 48) * 2, 0.05, "triangle", 0.02); },
+  blip(i = 0) {
+    // notă dintr-o gamă pentatonică: hover-ul peste foldere sună melodic, nu ca un bip
+    const SCALE = [392, 440, 523, 587, 659, 784, 880, 1047, 1175];
+    const f = SCALE[((i % SCALE.length) + SCALE.length) % SCALE.length];
+    tone(f, 0.16, "sine", 0.05);
+    tone(f * 2, 0.09, "triangle", 0.015);
+  },
   whoosh() { burst(300, 0.7, 0.5, 0.12, 0, 4200); },
-  click() { burst(1000, 0.9, 0.05, 0.2); tone(90, 0.13, "sine", 0.14); },
+  click() { playKey("enter", 0.9, 1.1); tone(70, 0.14, "sine", 0.07); },
   boot() { burst(150, 0.8, 0.7, 0.1, 0, 2200); tone(110, 0.6, "sawtooth", 0.025, 0, 440); },
   grant() {
     [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.22, "triangle", 0.06, i * 0.085); tone(f * 2, 0.16, "sine", 0.02, i * 0.085); });
@@ -121,7 +195,7 @@ export const sfx = {
     lp.type = "lowpass"; lp.frequency.value = 220;
     g.gain.setValueAtTime(0.0001, c.currentTime);
     g.gain.exponentialRampToValueAtTime(0.03, c.currentTime + 0.3);
-    o.connect(lp); lp.connect(g); g.connect(c.destination);
+    o.connect(lp); lp.connect(g); g.connect(master || c.destination);
     o.start();
     const iv = window.setInterval(() => {
       if (Math.random() < 0.55) tone(rand(1600, 4200), 0.018, "square", 0.012);
