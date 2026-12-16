@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { sfx } from "./sfx";
 
 type IntroLoginProps = {
   username?: string;     // ex: "Stifyy Wade"
@@ -111,6 +112,7 @@ export default function IntroLogin({
         const id = window.setTimeout(() => {
           const ch = chars[i] ?? "";           // niciodată "undefined"
           setTypedUser((prev) => prev + ch);
+          sfx.tick();
           i++;
           typeUser();
         }, delay);
@@ -126,6 +128,7 @@ export default function IntroLogin({
             const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
               setPassLen((len) => len + 1);
+              sfx.tick();
               p++;
               typePass();
             }, delay);
@@ -136,7 +139,7 @@ export default function IntroLogin({
             const idA = window.setTimeout(() => {
               setPhase("verifying"); setStatus("Verifying…");
               const idB = window.setTimeout(() => {
-                setPhase("granted"); setStatus("Access Granted");
+                setPhase("granted"); setStatus("Access Granted"); sfx.grant();
                 const idC = window.setTimeout(() => {
                   setLeaving(true);
                   const idD = window.setTimeout(() => {

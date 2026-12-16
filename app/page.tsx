@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import DarkWebIntro from "./components/DarkWebIntro";
 import IntroLogin from "./components/IntroLogin";
 import GreetingToast from "./components/GreetingToast";
+import { sfx, isSfxOn, setSfxOn } from "./components/sfx";
 
 /** Types */
 type Market = "BURSA" | "CRYPTO";
@@ -143,6 +144,35 @@ export default function Page() {
   /** UI */
   const [tab, setTab] = useState<Tab>("TRADING");
 
+  // mesaje scurte (în loc de alert)
+  const [notice, setNotice] = useState<{ msg: string; kind: "ok" | "err" } | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  const flash = (msg: string, kind: "ok" | "err" = "ok") => {
+    setNotice({ msg, kind });
+    if (kind === "err") sfx.error(); else sfx.confirm();
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 2600);
+  };
+
+  // sunet on/off
+  const [sound, setSound] = useState<boolean>(true);
+  useEffect(() => { setSound(isSfxOn()); }, []);
+  const toggleSound = () => {
+    const v = !sound;
+    setSound(v);
+    setSfxOn(v);
+    if (v) sfx.confirm();
+  };
+
+  // blocăm scroll-ul paginii cât rulează intro-urile (altfel apar barele de scroll peste ele)
+  useEffect(() => {
+    const lock = showPrelude || showMainIntro;
+    if (!lock) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [showPrelude, showMainIntro]);
+
   /** TRADING STATE */
   const [market, setMarket] = useState<Market>("CRYPTO"); // default CRYPTO
   const [amount, setAmount] = useState<number>(1_000_000); // default 1M
@@ -260,11 +290,12 @@ export default function Page() {
     const H = cvs.height;
 
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = "#061021";
+    ctx.fillStyle = "#050b18";
     ctx.fillRect(0, 0, W, H);
 
     // grid
-    ctx.strokeStyle = "rgba(255,255,255,0.05)";
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
+    ctx.lineWidth = 1;
     for (let i = 1; i < 6; i++) {
       const y = (H * i) / 6;
       ctx.beginPath();
@@ -298,19 +329,18 @@ export default function Page() {
       const bullish = c.close >= c.open;
 
       // wick
-      ctx.strokeStyle = "rgba(255,255,255,0.2)";
+      ctx.strokeStyle = bullish ? "rgba(52,224,161,0.55)" : "rgba(251,113,133,0.55)";
       ctx.beginPath();
       ctx.moveTo(x + candleW / 2, yH);
       ctx.lineTo(x + candleW / 2, yL);
       ctx.stroke();
 
       // body
-      ctx.fillStyle = bullish ? "#16a34a" : "#ef4444";
+      ctx.fillStyle = bullish ? "#34e0a1" : "#fb7185";
       const top = Math.min(yO, yC);
       const height = Math.max(2, Math.abs(yC - yO));
       ctx.fillRect(x, top, candleW, height);
-      ctx.strokeStyle = "rgba(0,0,0,0.3)";
-      ctx.strokeRect(x, top, candleW, height);
+      
     });
 
     // Progress bar – mutată mai sus (nu mai atinge marginea de jos)
@@ -329,15 +359,15 @@ export default function Page() {
 
     // Rail
     ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
     roundRect(ctx, leftPad, railY, railW, railH, 4);
     ctx.fill();
 
     // Progress
     const progW = Math.max(0, Math.min(railW, (railW * pct) / 100));
     const grad = ctx.createLinearGradient(leftPad, 0, leftPad + progW, 0);
-    grad.addColorStop(0, "#1dd1a1");
-    grad.addColorStop(1, "#22c55e");
+    grad.addColorStop(0, "#34e0a1");
+    grad.addColorStop(1, "#38bdf8");
     ctx.fillStyle = grad;
     roundRect(ctx, leftPad, railY, progW, railH, 4);
     ctx.fill();
@@ -417,8 +447,8 @@ export default function Page() {
   /** ACTIONS */
   const startProcess = () => {
     if (isRunning) return;
-    if (amount <= 0) return alert("Introdu o sumă pozitivă.");
-    if (amount > dirtyMoney) return alert("Nu ai suficienți bani murdari.");
+    if (amount <= 0) return flash("Introdu o sumă pozitivă.", "err");
+    if (amount > dirtyMoney) return flash("Nu ai suficienți bani murdari.", "err");
 
     // REȚINEM BANII LA START (escrow)
     setDirtyMoney((d) => d - amount);
@@ -429,6 +459,7 @@ export default function Page() {
     hasEwmaRef.current = false;
     lossEwmaRef.current = 0;
 
+    sfx.click();
     setHash(uuidv4().replace(/-/g, "") + Math.random().toString(36).slice(2));
     setCandles([{ t: 0, open: 80, high: 82, low: 78, close: 80 }]);
     processedFracRef.current = 0;
@@ -690,12 +721,32 @@ export default function Page() {
     el.style.setProperty("--my", `${y}px`);
   };
 
+  const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
+    {
+      id: "TRADING",
+      label: "Trading",
+      icon: (<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M4 18V9m5 9V5m5 13v-7m5 7V8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>),
+    },
+    {
+      id: "SIMULARE",
+      label: "Simulare",
+      icon: (<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M5 4v16M5 20h14M8 15l4-4 3 3 4-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>),
+    },
+    {
+      id: "SETTINGS",
+      label: "Settings",
+      icon: (<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><circle cx="16" cy="7" r="2.2" stroke="currentColor" strokeWidth="2" /><circle cx="8" cy="17" r="2.2" stroke="currentColor" strokeWidth="2" /></svg>),
+    },
+  ];
+
+  const rangeLabel = (m: Market) =>
+    m === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}%` : `${settings.cryptoMin}–${settings.cryptoMax}%`;
+
   return (
     <div
       ref={rootRef}
       onMouseMove={onMouseMove}
-      style={styles.page}
-      className="aurora has-spotlight animate-fade-in"
+      className="app aurora has-spotlight animate-fade-in"
     >
       {/* 1) Dark Web Prelude (rulează automat la fiecare refresh) */}
       {showPrelude && (
@@ -728,379 +779,393 @@ export default function Page() {
 
       <div className="ui-noise" />
 
-      {/* Header */}
-      <header style={styles.header} className="ui-card header-glow gradient-border">
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={styles.logo} className="logo-pulse">¥</div>
-          <div style={{ fontWeight: 800, color: "#a7f3d0", fontSize: 20 }}>Stifyy Trading</div>
-        </div>
+      <div className="shell">
+        {/* Header */}
+        <header className="topbar ui-card">
+          <div className="brand">
+            <div className="brand-logo logo-pulse">¥</div>
+            <div>
+              <div className="brand-name">Stifyy <b>Trading</b></div>
+              <div className="brand-sub">Simulare bursă &amp; crypto</div>
+            </div>
+          </div>
 
-        <div style={styles.wallet}>
-          <div style={{ color: "#f87171" }}>Murdari: <b>${fmt(tDirty)}</b></div>
-          <div style={{ color: "#34d399" }}>Curăți: <b>${fmt(tClean)}</b></div>
-          <div style={{ color: "#60a5fa" }}>Banca: <b>${fmt(tBank)}</b></div>
-        </div>
-      </header>
-
-      {/* Tabs */}
-      <div style={styles.tabs} className="ui-card tabs gradient-border">
-        <button
-          onClick={() => setTab("TRADING")}
-          style={{ ...styles.tabBtn, ...(tab === "TRADING" ? styles.tabActive : {}) }}
-          className={`tab-btn ui-pressable ${tab === "TRADING" ? "is-active" : ""}`}
-        >
-          Trading
-        </button>
-        <button
-          onClick={() => setTab("SIMULARE")}
-          style={{ ...styles.tabBtn, ...(tab === "SIMULARE" ? styles.tabActive : {}) }}
-          className={`tab-btn ui-pressable ${tab === "SIMULARE" ? "is-active" : ""}`}
-        >
-          Simulare
-        </button>
-        <button
-          onClick={() => setTab("SETTINGS")}
-          style={{ ...styles.tabBtn, ...(tab === "SETTINGS" ? styles.tabActive : {}) }}
-          className={`tab-btn ui-pressable ${tab === "SETTINGS" ? "is-active" : ""}`}
-        >
-          Settings
-        </button>
-      </div>
-
-      {tab === "TRADING" ? (
-        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
-          {/* Controls */}
-          <div style={styles.controlsRow}>
-            <label style={styles.label}>Piață
-              <select value={market} onChange={(e) => setMarket(e.target.value as Market)} style={styles.input}>
-                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
-                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
-              </select>
-            </label>
-
-            <label style={styles.label}>Suma (murdar)
-              <input
-                type="number"
-                min={1000}
-                max={dirtyMoney}
-                value={amount}
-                onChange={(e) => setAmount(Number(e.target.value))}
-                style={{ ...styles.input, width: 160 }}
-              />
-            </label>
-
-            <label style={styles.label}>1 zi =
-              <select value={daySeconds} onChange={(e) => setDaySeconds(Number(e.target.value))} style={styles.input}>
-                <option value={10}>10s</option>
-                <option value={30}>30s</option>
-                <option value={60}>60s</option>
-              </select>
-            </label>
-
-            {!isRunning ? (
-              <button
-                onClick={startProcess}
-                style={{ ...styles.btn, background: "#16a34a" }}
-                className="ui-btn ui-pressable"
-              >
-                Start
-              </button>
-            ) : (
-              <button
-                onClick={withdrawEarly}
-                style={{ ...styles.btn, background: "#f59e0b" }}
-                className="ui-btn ui-pressable"
-              >
-                Întrerupe & plătește
-              </button>
-            )}
-
-            <button
-              onClick={resetSession}
-              style={{ ...styles.btn, background: "#ef4444" }}
-              className="ui-btn ui-pressable"
-            >
-              Reset
+          <div style={{ display: "flex", gap: 10, alignItems: "stretch", flexWrap: "wrap" }}>
+            <div className="wallet">
+              <div className="stat tone-rose"><div className="stat-k">Murdari</div><div className="stat-v num">${fmt(tDirty)}</div></div>
+              <div className="stat tone-em"><div className="stat-k">Curăți</div><div className="stat-v num">${fmt(tClean)}</div></div>
+              <div className="stat tone-cy"><div className="stat-k">Banca</div><div className="stat-v num">${fmt(tBank)}</div></div>
+            </div>
+            <button className="icon-btn" onClick={toggleSound} title={sound ? "Sunet pornit" : "Sunet oprit"} aria-label="Comută sunetul">
+              {sound ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><path d="M16 9.5l5 5m0-5l-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+              )}
             </button>
           </div>
+        </header>
 
-          {/* Hash */}
-          <div style={{ marginTop: 6, color: "#94a3b8", fontSize: 12 }}>
-            {hash ? <>seed: <span style={{ fontFamily: "monospace" }}>{hash.slice(0, 18)}...</span></> : "—"}
-          </div>
+        {/* Tabs */}
+        <nav className="seg ui-card" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`tab-btn ${tab === t.id ? "is-active" : ""}`}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
 
-          {/* Chart + Panel */}
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12, marginTop: 12 }}>
-            <div className="chart-shell">
-              <canvas
-                ref={canvasRef}
-                width={900}
-                height={380}
-                style={{ width: "100%", height: 380, borderRadius: 8 }}
-                className="canvas-glow"
-              />
-              {/* Eliminat progress-rail-ul DOM de jos; acum bara e desenată în canvas mai sus */}
-              <div style={{ marginTop: 8, color: "#94a3b8" }}>
-                Progres: <b style={{ color: "white" }}>{progressPct.toFixed(1)}%</b> &nbsp; | &nbsp;
-                {isRunning ? (
-                  <>Rata curentă: <b style={{ color: "#34d399" }}>{Math.round(currentDisplayLossPct())}%</b></>
-                ) : (
-                  <>Interval: <b style={{ color: "#34d399" }}>
-                    {market === "BURSA" ? `${settings.bursaMin}–${settings.bursaMax}` : `${settings.cryptoMin}–${settings.cryptoMax}`}%
-                  </b></>
-                )}
-              </div>
-            </div>
+        {tab === "TRADING" ? (
+          <>
+            {/* Controls */}
+            <section className="ui-card card-pad animate-fade-in-slow">
+              <div className="controls">
+                <div className="field">
+                  <span className="field-l">Piață</span>
+                  <div className="toggle tall">
+                    <button className={market === "CRYPTO" ? "on" : ""} onClick={() => setMarket("CRYPTO")}>
+                      Crypto<small>{rangeLabel("CRYPTO")}</small>
+                    </button>
+                    <button className={market === "BURSA" ? "on" : ""} onClick={() => setMarket("BURSA")}>
+                      Bursă<small>{rangeLabel("BURSA")}</small>
+                    </button>
+                  </div>
+                </div>
 
-            <SessionPanel
-              amount={amount}
-              processedFrac={processedFracRef.current}
-              currentLoss={currentLossFracForUI()}
-              fmt={fmt}
-              lossPctInteger={Math.round(currentDisplayLossPct())}
-            />
-          </div>
-
-          {/* Extrase */}
-          <div style={{ marginTop: 16 }}>
-            <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>Extrase</div>
-            <div style={{ maxHeight: 260, overflow: "auto" }}>
-              {transactions.length === 0 ? (
-                <div style={{ color: "#94a3b8" }}>Nu există tranzacții.</div>
-              ) : (
-                transactions.map((tx) => (
-                  <div key={tx.id} style={styles.txRow} className="tx-row">
-                    <div>
-                      <div style={{ fontSize: 13, color: "#e6edf3" }}>
-                        {tx.type} {tx.market ? `· ${tx.market}` : ""}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#94a3b8" }}>{tx.note}</div>
+                <div className="field">
+                  <span className="field-l">Suma (murdar)</span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <div className="inp-wrap">
+                      <span>$</span>
+                      <input
+                        className="inp num"
+                        type="number"
+                        min={1000}
+                        max={dirtyMoney}
+                        value={amount}
+                        onChange={(e) => setAmount(Number(e.target.value))}
+                      />
                     </div>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: 14, color: "#fff" }}>
-                        {tx.amountClean ? `$${fmt(tx.amountClean)}` : tx.amountDirty ? `$${fmt(tx.amountDirty)}` : ""}
-                      </div>
-                      <div style={{ fontSize: 11, color: "#94a3b8" }}>{new Date(tx.ts).toLocaleTimeString()}</div>
+                    <div className="chips">
+                      {[25, 50, 100].map((pc) => (
+                        <button
+                          key={pc}
+                          className="chip"
+                          disabled={isRunning}
+                          onClick={() => setAmount(Math.floor((dirtyMoney * pc) / 100))}
+                        >
+                          {pc === 100 ? "MAX" : `${pc}%`}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </main>
-      ) : tab === "SIMULARE" ? (
-        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
-          <div style={styles.controlsRow}>
-            <label style={styles.label}>Piață
-              <select value={simMarket} onChange={(e) => setSimMarket(e.target.value as Market)} style={{ ...styles.input }}>
-                <option value="CRYPTO">CRYPTO (interval: {settings.cryptoMin}–{settings.cryptoMax}%)</option>
-                <option value="BURSA">BURSĂ (interval: {settings.bursaMin}–{settings.bursaMax}%)</option>
-              </select>
-            </label>
-            <label style={styles.label}>Suma per simulare
-              <input type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} style={{ ...styles.input, width: 160 }} />
-            </label>
-            <label style={styles.label}>Număr simulări
-              <input type="number" value={simRuns} min={1} max={100001} onChange={(e) => setSimRuns(Number(e.target.value))} style={{ ...styles.input, width: 130 }} />
-            </label>
-            <button onClick={runSimulation} style={{ ...styles.btn, background: "#0ea5a4" }} className="ui-btn ui-pressable">Rulează</button>
-          </div>
+                </div>
 
-          {simStats && (
-            <div style={styles.simStats}>
-              <div>Total curat: <b>${fmt(simStats.total)}</b></div>
-              <div>Medie/simulare: <b>${fmt(simStats.avg)}</b></div>
-              <div>Min: <b>${fmt(simStats.min)}</b></div>
-              <div>Max: <b>${fmt(simStats.max)}</b></div>
-              <div>| Pierdere medie: <b>{Math.round(simStats.avgLossPct)}%</b></div>
-              <div>Range: <b>{Math.round(simStats.minLossPct)}–{Math.round(simStats.maxLossPct)}%</b></div>
-              <div>| Rulari: <b>{simStats.count.toLocaleString()}</b></div>
-            </div>
-          )}
-
-          {simResults.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontWeight: 700, color: "#cbd5e1", marginBottom: 8 }}>
-                Rezultate (descrescător după curat)
-              </div>
-              <div style={{ maxHeight: 480, overflow: "auto", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 8 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                  <thead>
-                    <tr style={{ background: "#0b1a3a", color: "#cbd5e1" }}>
-                      <th style={th}>#</th>
-                      <th style={th}>Curat ($)</th>
-                      <th style={th}>Pierdere (%)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {simResults.map((r, i) => (
-                      <tr key={i} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                        <td style={td}>{i + 1}</td>
-                        <td style={{ ...td, color: "#e2e8f0" }}>${fmt(r.clean)}</td>
-                        <td style={{ ...td, color: "#94a3b8" }}>{Math.round(r.lossPct)}%</td>
-                      </tr>
+                <div className="field">
+                  <span className="field-l">1 zi =</span>
+                  <div className="toggle">
+                    {[10, 30, 60].map((sec) => (
+                      <button key={sec} className={daySeconds === sec ? "on" : ""} onClick={() => setDaySeconds(sec)}>
+                        {sec}s
+                      </button>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </main>
-      ) : (
-        /* SETTINGS — intervale întregi */
-        <main style={styles.card} className="ui-card animate-fade-in-slow gradient-border">
-          <div style={{ fontWeight: 800, marginBottom: 10, color: "#cbd5e1" }}>Setări — Procentaje (intervale, fără zecimale)</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-            <div style={styles.settingsBox}>
-              <div style={styles.settingsLabel}>BURSĂ — interval (%)</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={settings.bursaMin}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, bursaMin: v > s.bursaMax ? s.bursaMax : v };
-                  })}
-                  style={{ ...styles.input, width: "100%" }}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={settings.bursaMax}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, bursaMax: v < s.bursaMin ? s.bursaMin : v };
-                  })}
-                  style={{ ...styles.input, width: "100%" }}
-                />
-              </div>
-              <div style={styles.hint}>Se mapează din grafic (close 60–100) invers în acest interval.</div>
-            </div>
-            <div style={styles.settingsBox}>
-              <div style={styles.settingsLabel}>CRYPTO — interval (%)</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={settings.cryptoMin}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, cryptoMin: v > s.cryptoMax ? s.cryptoMax : v };
-                  })}
-                  style={{ ...styles.input, width: "100%" }}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={settings.cryptoMax}
-                  onChange={(e) => setSettings((s) => {
-                    const v = clamp(Math.round(Number(e.target.value)), 0, 100);
-                    return { ...s, cryptoMax: v < s.cryptoMin ? s.cryptoMin : v };
-                  })}
-                  style={{ ...styles.input, width: "100%" }}
-                />
-              </div>
-              <div style={styles.hint}>Close mai mare ⇒ pierdere mai mică. UI folosește EWMA pentru a fi mai “vie”.</div>
-            </div>
-          </div>
+                  </div>
+                </div>
 
-          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-            <button
-              onClick={() => { saveSettings(settings); alert("Setări salvate ✅"); }}
-              style={{ ...styles.btn, background: "#0ea5a4" }}
-              className="ui-btn ui-pressable"
-            >
-              Salvează
-            </button>
-            <button
-              onClick={() => {
-                const def = { bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 };
-                setSettings(def); saveSettings(def);
-              }}
-              style={{ ...styles.btn, background: "#374151" }}
-              className="ui-btn ui-pressable"
-            >
-              Reset la implicit
-            </button>
-          </div>
-          <div style={{ marginTop: 10, color: "#94a3b8", fontSize: 12 }}>
-            Valorile alese se păstrează pe toată sesiunea curentă.
-          </div>
-        </main>
-      )}
+                <div style={{ display: "flex", gap: 10, marginLeft: "auto", flexWrap: "wrap" }}>
+                  {!isRunning ? (
+                    <button onClick={startProcess} className="btn btn-go btn-lg">Start</button>
+                  ) : (
+                    <button onClick={withdrawEarly} className="btn btn-warn btn-lg">Întrerupe &amp; plătește</button>
+                  )}
+                  <button onClick={resetSession} className="btn btn-danger btn-lg">Reset</button>
+                </div>
+              </div>
+            </section>
 
-      {/* POP-UP payout */}
-      {payoutModal.visible && (
-        <div style={styles.modalBackdrop} className="modal-backdrop">
-          <div style={styles.modalCard} className="modal-card-pop gradient-border ui-card">
-            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
-              {payoutModal.mode === "FINAL" ? "Ai terminat spălarea" : "Ai întrerupt spălatul"}
+            {/* Chart + Panel */}
+            <div className="trade-grid animate-fade-in-slow">
+              <section className="ui-card card-pad">
+                <div className="chart-head">
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <span className={`pill ${isRunning ? "live" : ""}`}>
+                      {isRunning && <i className="live-dot" />}
+                      {market === "BURSA" ? "Bursă" : "Crypto"} · {isRunning ? "live" : "idle"}
+                    </span>
+                  </div>
+                  <div className="kv num">
+                    <span>Progres<b>{progressPct.toFixed(1)}%</b></span>
+                    {isRunning ? (
+                      <span>Rata curentă<b className="em">{Math.round(currentDisplayLossPct())}%</b></span>
+                    ) : (
+                      <span>Interval<b className="em">{rangeLabel(market)}</b></span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="chart-shell">
+                  <canvas ref={canvasRef} width={900} height={380} />
+                </div>
+
+                <div className="seed mono">
+                  {hash ? <>seed · {hash.slice(0, 18)}…</> : "seed · —"}
+                </div>
+              </section>
+
+              <SessionPanel
+                amount={amount}
+                processedFrac={processedFracRef.current}
+                currentLoss={currentLossFracForUI()}
+                fmt={fmt}
+                lossPctInteger={Math.round(currentDisplayLossPct())}
+              />
             </div>
 
-            {payoutModal.mode === "FINAL" ? (
-              <>
-                <div style={styles.modalLine}>
-                  Curat disponibil: <b>${fmt(payoutModal.cleanAmount)}</b>
+            {/* Extrase */}
+            <section className="ui-card card-pad animate-fade-in-slow">
+              <div className="section-t">Extrase <small>{transactions.length} tranzacții</small></div>
+              {transactions.length === 0 ? (
+                <div className="empty">Nu există tranzacții încă. Pornește o procesare.</div>
+              ) : (
+                <div className="tx-list">
+                  {transactions.map((tx) => {
+                    const meta = TX_META[tx.type];
+                    const amt = tx.amountClean ?? tx.amountDirty;
+                    return (
+                      <div key={tx.id} className={`tx-row tone-${meta.tone}`}>
+                        <div className="tx-l">
+                          <i className="tx-dot" />
+                          <div>
+                            <div className="tx-t">{meta.label} {tx.market ? <span>· {tx.market}</span> : null}</div>
+                            <div className="tx-n">{tx.note}</div>
+                          </div>
+                        </div>
+                        <div className="tx-r">
+                          <div className="tx-amt num">{amt ? `$${fmt(amt)}` : ""}</div>
+                          <div className="tx-time num">{new Date(tx.ts).toLocaleTimeString()}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <div style={{ ...styles.modalBox }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Dacă alegi Transfer Bancar:</div>
-                  <div>Taxă transfer (4%): <b style={{ color: "#f87171" }}>${fmt(payoutModal.feeTransfer)}</b></div>
-                  <div>Vei primi în bancă: <b style={{ color: "#34d399" }}>
-                    ${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}
-                  </b></div>
+              )}
+            </section>
+          </>
+        ) : tab === "SIMULARE" ? (
+          <section className="ui-card card-pad animate-fade-in-slow">
+            <div className="controls">
+              <div className="field">
+                <span className="field-l">Piață</span>
+                <div className="toggle tall">
+                  <button className={simMarket === "CRYPTO" ? "on" : ""} onClick={() => setSimMarket("CRYPTO")}>
+                    Crypto<small>{rangeLabel("CRYPTO")}</small>
+                  </button>
+                  <button className={simMarket === "BURSA" ? "on" : ""} onClick={() => setSimMarket("BURSA")}>
+                    Bursă<small>{rangeLabel("BURSA")}</small>
+                  </button>
                 </div>
-              </>
-            ) : (
-              <>
-                <div style={styles.modalLine}>
-                  Curat procesat: <b>${fmt(payoutModal.cleanAmount)}</b>
+              </div>
+              <div className="field">
+                <span className="field-l">Suma per simulare</span>
+                <div className="inp-wrap">
+                  <span>$</span>
+                  <input className="inp num" type="number" value={simAmount} onChange={(e) => setSimAmount(Number(e.target.value))} />
                 </div>
-                <div style={styles.modalLine}>
-                  Return murdar (după -4%): <b>${fmt(payoutModal.dirtyReturn)}</b>
-                </div>
-                <div style={{ ...styles.modalBox, marginTop: 8 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Pierderi asociate:</div>
-                  <div>Taxă early pe murdar neprocesat (4%): <b style={{ color: "#f87171" }}>
-                    ${fmt(payoutModal.feeDirtyReturn || 0)}
-                  </b></div>
-                  <div>Taxă transfer (4%, dacă alegi Bancă): <b style={{ color: "#f87171" }}>
-                    ${fmt(payoutModal.feeTransfer)}
-                  </b></div>
-                </div>
-              </>
+              </div>
+              <div className="field">
+                <span className="field-l">Număr simulări</span>
+                <input className="inp num" style={{ width: 130 }} type="number" value={simRuns} min={1} max={100001} onChange={(e) => setSimRuns(Number(e.target.value))} />
+              </div>
+              <button onClick={runSimulation} className="btn btn-teal btn-lg" style={{ marginLeft: "auto" }}>Rulează</button>
+            </div>
+
+            {simStats && (
+              <div className="stat-grid">
+                <div className="stat tone-em"><div className="stat-k">Total curat</div><div className="stat-v num">${fmt(simStats.total)}</div></div>
+                <div className="stat tone-cy"><div className="stat-k">Medie / simulare</div><div className="stat-v num">${fmt(simStats.avg)}</div></div>
+                <div className="stat tone-rose"><div className="stat-k">Min</div><div className="stat-v num">${fmt(simStats.min)}</div></div>
+                <div className="stat tone-em"><div className="stat-k">Max</div><div className="stat-v num">${fmt(simStats.max)}</div></div>
+                <div className="stat tone-amber"><div className="stat-k">Pierdere medie</div><div className="stat-v num">{Math.round(simStats.avgLossPct)}%</div></div>
+                <div className="stat tone-ind"><div className="stat-k">Range</div><div className="stat-v num">{Math.round(simStats.minLossPct)}–{Math.round(simStats.maxLossPct)}%</div></div>
+                <div className="stat"><div className="stat-k">Rulări</div><div className="stat-v num">{simStats.count.toLocaleString()}</div></div>
+              </div>
             )}
 
-            <div style={{ fontSize: 14, color: "#94a3b8", margin: "12px 0 8px" }}>
-              Dorești plata:
+            {simResults.length > 0 ? (
+              <div style={{ marginTop: 18 }}>
+                <div className="section-t">Rezultate <small>descrescător după curat</small></div>
+                <div className="tbl-wrap">
+                  <table className="tbl num">
+                    <thead>
+                      <tr><th>#</th><th>Curat ($)</th><th>Pierdere (%)</th></tr>
+                    </thead>
+                    <tbody>
+                      {simResults.map((r, i) => (
+                        <tr key={i}>
+                          <td className="c-mut" style={{ color: "var(--mut)" }}>{i + 1}</td>
+                          <td className="c-em">${fmt(r.clean)}</td>
+                          <td style={{ color: "var(--mut)" }}>{Math.round(r.lossPct)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="empty" style={{ marginTop: 18 }}>Alege parametrii și apasă „Rulează”.</div>
+            )}
+          </section>
+        ) : (
+          /* SETTINGS — intervale întregi */
+          <section className="ui-card card-pad animate-fade-in-slow">
+            <div className="section-t">Setări <small>procentaje, intervale fără zecimale</small></div>
+            <div className="set-grid">
+              <div className="set-box">
+                <div className="field-l" style={{ marginBottom: 10 }}>Bursă · interval (%)</div>
+                <div className="range">
+                  <input
+                    className="inp num"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.bursaMin}
+                    onChange={(e) => setSettings((st) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...st, bursaMin: v > st.bursaMax ? st.bursaMax : v };
+                    })}
+                  />
+                  <span style={{ color: "var(--mut)" }}>–</span>
+                  <input
+                    className="inp num"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.bursaMax}
+                    onChange={(e) => setSettings((st) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...st, bursaMax: v < st.bursaMin ? st.bursaMin : v };
+                    })}
+                  />
+                </div>
+                <div className="hint">Se mapează din grafic (close 60–100) invers în acest interval.</div>
+              </div>
+
+              <div className="set-box">
+                <div className="field-l" style={{ marginBottom: 10 }}>Crypto · interval (%)</div>
+                <div className="range">
+                  <input
+                    className="inp num"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.cryptoMin}
+                    onChange={(e) => setSettings((st) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...st, cryptoMin: v > st.cryptoMax ? st.cryptoMax : v };
+                    })}
+                  />
+                  <span style={{ color: "var(--mut)" }}>–</span>
+                  <input
+                    className="inp num"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settings.cryptoMax}
+                    onChange={(e) => setSettings((st) => {
+                      const v = clamp(Math.round(Number(e.target.value)), 0, 100);
+                      return { ...st, cryptoMax: v < st.cryptoMin ? st.cryptoMin : v };
+                    })}
+                  />
+                </div>
+                <div className="hint">Close mai mare ⇒ pierdere mai mică. UI folosește EWMA pentru a fi mai „vie”.</div>
+              </div>
             </div>
 
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button onClick={handlePayoutCash} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#16a34aaa" : "#16a34a", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
-                Cash
+            <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
+              <button
+                onClick={() => { saveSettings(settings); flash("Setări salvate"); }}
+                className="btn btn-teal btn-lg"
+              >
+                Salvează
               </button>
-              <button onClick={handlePayoutBank} disabled={modalBusy} style={{ ...styles.btn, background: modalBusy ? "#0ea5a4aa" : "#0ea5a4", pointerEvents: modalBusy ? "none" : "auto" }} className="ui-btn ui-pressable">
-                Transfer Bancar (−4%)
+              <button
+                onClick={() => {
+                  const def = { bursaMin: 29, bursaMax: 32, cryptoMin: 20, cryptoMax: 40 };
+                  setSettings(def); saveSettings(def);
+                  flash("Valori implicite restaurate");
+                }}
+                className="btn btn-ghost btn-lg"
+              >
+                Reset la implicit
               </button>
-              <button onClick={handlePayoutCancel} disabled={modalBusy} style={{ ...styles.btn, background: "#374151" }} className="ui-btn ui-pressable">
-                Anulează
-              </button>
+            </div>
+            <div className="hint">Valorile alese se păstrează pe toată sesiunea curentă.</div>
+          </section>
+        )}
+
+        {/* POP-UP payout */}
+        {payoutModal.visible && (
+          <div className="modal-backdrop">
+            <div className="modal-card-pop ui-card">
+              <div className="m-title">
+                {payoutModal.mode === "FINAL" ? "Ai terminat spălarea" : "Ai întrerupt spălatul"}
+              </div>
+              <div className="m-sub">{payoutModal.mode === "FINAL" ? "Procesare 100%" : "Plată anticipată"}</div>
+
+              <div className="m-big">
+                <div className="k">{payoutModal.mode === "FINAL" ? "Curat disponibil" : "Curat procesat"}</div>
+                <div className="v num">${fmt(payoutModal.cleanAmount)}</div>
+              </div>
+
+              {payoutModal.mode === "FINAL" ? (
+                <div className="panel-inner" style={{ padding: "6px 14px" }}>
+                  <div className="row"><span>Taxă transfer bancar (4%)</span><b className="c-rose num">${fmt(payoutModal.feeTransfer)}</b></div>
+                  <div className="row"><span>Primești în bancă</span><b className="c-em num">${fmt(payoutModal.cleanAmount - payoutModal.feeTransfer)}</b></div>
+                </div>
+              ) : (
+                <div className="panel-inner" style={{ padding: "6px 14px" }}>
+                  <div className="row"><span>Return murdar (după −4%)</span><b className="num">${fmt(payoutModal.dirtyReturn)}</b></div>
+                  <div className="row"><span>Taxă early pe murdar neprocesat (4%)</span><b className="c-rose num">${fmt(payoutModal.feeDirtyReturn || 0)}</b></div>
+                  <div className="row"><span>Taxă transfer (4%, dacă alegi Bancă)</span><b className="c-rose num">${fmt(payoutModal.feeTransfer)}</b></div>
+                </div>
+              )}
+
+              <div className="m-sub" style={{ margin: "16px 0 0" }}>Dorești plata</div>
+              <div className="m-actions">
+                <button onClick={() => { sfx.confirm(); handlePayoutCash(); }} disabled={modalBusy} className="btn btn-go btn-lg">Cash</button>
+                <button onClick={() => { sfx.confirm(); handlePayoutBank(); }} disabled={modalBusy} className="btn btn-teal btn-lg">Bancar (−4%)</button>
+                <button onClick={handlePayoutCancel} disabled={modalBusy} className="btn btn-ghost btn-lg">Anulează</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* FOOTER */}
-      <footer style={styles.footer}>
-        Made by <b>Stifyy</b> in colaboration with <b>Mr Yobeu</b>.
-      </footer>
+        {/* FOOTER */}
+        <footer className="foot">
+          Made by <b>Stifyy</b> in colaboration with <b>Mr Yobeu</b>.
+        </footer>
+      </div>
+
+      {notice && <div className={`notice ${notice.kind}`}>{notice.msg}</div>}
     </div>
   );
 }
+
+const TX_META: Record<TxType, { label: string; tone: string }> = {
+  PROCESS_START: { label: "Start procesare", tone: "cy" },
+  PROCESS_COMPLETE: { label: "Procesare finalizată", tone: "em" },
+  WITHDRAW_EARLY: { label: "Întrerupt", tone: "amber" },
+  BANK_TRANSFER: { label: "Transfer bancar", tone: "cy" },
+  CASH_OUT: { label: "Cash", tone: "em" },
+  DIRTY_RETURN: { label: "Return murdar", tone: "rose" },
+};
 
 /** Session side panel */
 function SessionPanel({
@@ -1124,221 +1189,33 @@ function SessionPanel({
   const profitOnProcessedNow = cleanNow - processedAmt;
 
   return (
-    <div style={styles.panel} className="panel-elevated ui-card gradient-border">
-      <div style={styles.panelTitle}>Sesiune curentă</div>
+    <section className="ui-card card-pad">
+      <div className="sess-title">Sesiune curentă</div>
+
+      <div className="hero">
+        <div className="hero-k">Total dacă oprești acum</div>
+        <div className="hero-v num">${fmt(totalIfEarlyNow)}</div>
+      </div>
+
       <Row k="Suma selectată" v={`$${fmt(amount)}`} />
       <Row k="Procesată" v={`$${fmt(processedAmt)}`} />
       <Row k="Curat (acum)" v={`$${fmt(cleanNow)}`} accent="green" />
       <Row k="Return murdar (acum, −4%)" v={`$${fmt(dirtyReturnIfEarly)}`} accent="red" />
-      <Row k="Total dacă oprești acum" v={`$${fmt(totalIfEarlyNow)}`} />
       <Row
         k="P/L pe partea procesată"
-        v={`$${fmt(profitOnProcessedNow)}`}
+        v={`${profitOnProcessedNow >= 0 ? "+" : "−"}$${fmt(Math.abs(profitOnProcessedNow))}`}
         accent={profitOnProcessedNow >= 0 ? "green" : "red"}
       />
-      <div style={{ marginTop: 8, color: "#94a3b8", fontSize: 12 }}>
-        Rata Conversie: <b style={{ color: "#34d399" }}>{lossPctInteger}%</b>
-      </div>
-    </div>
+      <Row k="Rata conversie" v={`${lossPctInteger}%`} accent="green" />
+    </section>
   );
 }
 
 function Row({ k, v, accent }: { k: string; v: string; accent?: "green" | "red" }) {
   return (
-    <div style={styles.row}>
-      <span style={{ color: "#cbd5e1" }}>{k}</span>
-      <b style={{ color: accent === "green" ? "#34d399" : accent === "red" ? "#f87171" : "#fff" }}>{v}</b>
+    <div className="row">
+      <span>{k}</span>
+      <b className={`num ${accent === "green" ? "c-em" : accent === "red" ? "c-rose" : ""}`}>{v}</b>
     </div>
   );
 }
-
-/** tiny table styles for simulation */
-const th: React.CSSProperties = { textAlign: "left", padding: "8px 10px" };
-const td: React.CSSProperties = { padding: "6px 10px" };
-
-/** Styles */
-const styles: Record<string, React.CSSProperties> = {
-  page: {
-    minHeight: "100vh",
-    background: "#020617",
-    color: "white",
-    padding: 12,
-    fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif",
-    display: "flex",
-    flexDirection: "column",
-    gap: 10,
-    alignItems: "center",
-  },
-  header: {
-    width: "100%",
-    maxWidth: 1200,
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    background: "#071029",
-    border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 12,
-    padding: 12,
-  },
-  logo: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    background: "#10b981",
-    display: "grid",
-    placeItems: "center",
-    color: "#012018",
-    fontWeight: 900,
-  },
-  wallet: {
-    display: "flex",
-    gap: 16,
-    alignItems: "center",
-    fontSize: 14,
-  },
-  tabs: {
-    width: "100%",
-    maxWidth: 1200,
-    display: "flex",
-    gap: 6,
-    background: "#071029",
-    border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 12,
-    padding: 6,
-  },
-  tabBtn: {
-    background: "transparent",
-    border: "1px solid rgba(255,255,255,0.05)",
-    color: "#cbd5e1",
-    padding: "10px 12px",
-    borderRadius: 10,
-    cursor: "pointer",
-    fontWeight: 700,
-    flex: 1,
-  },
-  tabActive: {
-    background: "#0b1a3a",
-    color: "#e2e8f0",
-    borderColor: "rgba(99,102,241,0.5)",
-  },
-  card: {
-    width: "100%",
-    maxWidth: 1200,
-    background: "#071029",
-    border: "1px solid rgba(255,255,255,0.05)",
-    borderRadius: 12,
-    padding: 12,
-  },
-  controlsRow: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: 10,
-    alignItems: "center",
-  },
-  label: {
-    color: "#cbd5e1",
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    fontSize: 13,
-  },
-  input: {
-    background: "#0a1631",
-    color: "white",
-    border: "1px solid rgba(255,255,255,0.08)",
-    padding: "8px 10px",
-    borderRadius: 8,
-    outline: "none",
-  },
-  btn: {
-    padding: "10px 14px",
-    borderRadius: 10,
-    border: "none",
-    color: "white",
-    fontWeight: 800,
-    cursor: "pointer",
-  },
-  panel: {
-    background: "#061021",
-    border: "1px solid rgba(255,255,255,0.04)",
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 14,
-  },
-  panelTitle: {
-    color: "#c7d2fe",
-    fontWeight: 800,
-    marginBottom: 8,
-  },
-  row: {
-    display: "flex",
-    justifyContent: "space-between",
-    padding: "6px 0",
-    borderBottom: "1px dashed rgba(255,255,255,0.06)",
-  },
-  txRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    padding: "8px 6px",
-    borderBottom: "1px solid rgba(255,255,255,0.04)",
-  },
-  simStats: {
-    display: "flex",
-    gap: 16,
-    alignItems: "center",
-    color: "#cbd5e1",
-    marginTop: 12,
-    fontSize: 14,
-    flexWrap: "wrap",
-  },
-  settingsBox: {
-    background: "#0a1631",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 10,
-    padding: 10,
-  },
-  settingsLabel: {
-    color: "#cbd5e1",
-    marginBottom: 6,
-    fontSize: 13,
-  },
-  hint: {
-    color: "#94a3b8",
-    fontSize: 12,
-    marginTop: 6,
-  },
-  modalBackdrop: {
-    position: "fixed",
-    inset: 0,
-    background: "rgba(0,0,0,0.55)",
-    display: "grid",
-    placeItems: "center",
-    zIndex: 50,
-  },
-  modalCard: {
-    width: 480,
-    background: "#071029",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 12,
-    padding: 16,
-  },
-  modalLine: {
-    color: "#cbd5e1",
-    marginBottom: 6,
-  },
-  modalBox: {
-    background: "#0a1631",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 10,
-    padding: 10,
-    color: "#cbd5e1",
-  },
-  footer: {
-    width: "100%",
-    maxWidth: 1200,
-    color: "#8aa0b6",
-    fontSize: 12,
-    textAlign: "center",
-    padding: "10px 0 14px",
-  },
-};

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { sfx } from "./sfx";
 
 type Phase = "icon" | "code" | "login" | "grid" | "done";
 
@@ -148,7 +149,7 @@ export default function DarkWebIntro({
     setPhase("icon");
 
     // Banner “DARK WEB” în dreptul “click-ului” pe icon (≈ 70% din iconDuration)
-    const tBannerShow = window.setTimeout(() => setShowBanner(true), Math.max(250, Math.floor(iconDuration * 0.7)));
+    const tBannerShow = window.setTimeout(() => { setShowBanner(true); sfx.whoosh(); }, Math.max(250, Math.floor(iconDuration * 0.7)));
     const tBannerHide = window.setTimeout(
       () => setShowBanner(false),
       Math.max(250, Math.floor(iconDuration * 0.7) + darkBannerHold)
@@ -193,6 +194,7 @@ export default function DarkWebIntro({
         const id = window.setTimeout(() => {
           const ch = chars[i] ?? "";
           setTypedUser((prev) => prev + ch);
+          sfx.tick();
           i++;
           typeUser();
         }, delay);
@@ -206,6 +208,7 @@ export default function DarkWebIntro({
             const delay = passMin + Math.random() * (passMax - passMin);
             const id = window.setTimeout(() => {
               setPassLen((len) => len + 1);
+              sfx.tick();
               p++;
               typePass();
             }, delay);
@@ -217,6 +220,7 @@ export default function DarkWebIntro({
               setStatus("Verifying…");
               const idB = window.setTimeout(() => {
                 setStatus("Access Granted");
+                sfx.grant();
                 const idC = window.setTimeout(() => {
                   // trecem la grid
                   setPhase("grid");
@@ -272,147 +276,123 @@ export default function DarkWebIntro({
       return;
     }
 
-    // helper: center coords of tile relative to wrap
-    const getCenter = (el: HTMLElement) => {
-      const w = wrap.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2 - w.left, y: r.top + r.height / 2 - w.top };
+    // Geometrie (relativ la wrap)
+    const wr = wrap.getBoundingClientRect();
+    const rects = tiles.map((t) => {
+      const r = t.getBoundingClientRect();
+      return { l: r.left - wr.left, t: r.top - wr.top, w: r.width, h: r.height };
+    });
+
+    // Punctele prin care trece cursorul: pornește de lângă titlu, apoi folderele (ușor decentrate, ca o mână reală),
+    // iar ultimul (Stifyy Trading) e centrat exact.
+    const lastK = scanOrder.length - 1;
+    const pts = [
+      { x: wr.width * 0.1, y: wr.height * 0.14 },
+      ...scanOrder.map((idx, k) => {
+        const r = rects[idx];
+        const jx = k === lastK ? 0 : (Math.random() - 0.5) * r.w * 0.28;
+        const jy = k === lastK ? 0 : (Math.random() - 0.5) * r.h * 0.22;
+        return { x: r.l + r.w / 2 + jx, y: r.t + r.h / 2 + jy };
+      }),
+    ];
+
+    // Spline Catmull-Rom: traiectorie continuă, fără opriri sau colțuri între foldere
+    const cr = (p0: number, p1: number, p2: number, p3: number, t: number) =>
+      0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+    const pathAt = (u: number) => {
+      const i = Math.min(pts.length - 2, Math.max(0, Math.floor(u)));
+      const t = u - i;
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      return { x: cr(p0.x, p1.x, p2.x, p3.x, t), y: cr(p0.y, p1.y, p2.y, p3.y, t) };
     };
-
-    // Scanning time over first 8: ~6s total (mișcare + hover)
-    // Setăm per-hop aproximativ: move ~350ms + hover ~350ms.
-    const moveDur = 760;
-    const hoverDur = 780;
-
-    // Easing + curbură Bezier
     const easeInOutCubic = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
-    const bezier = (p: number, x0: number, y0: number, cx: number, cy: number, x1: number, y1: number) => {
-      const inv = 1 - p;
-      const bx = inv * inv * x0 + 2 * inv * p * cx + p * p * x1;
-      const by = inv * inv * y0 + 2 * inv * p * cy + p * p * y1;
-      return { x: bx, y: by };
+
+    const segDur = 980;                       // ms per folder
+    const totalDur = segDur * (pts.length - 1);
+    const settle = 280;                       // ms de aliniere finală înainte de click
+    let cx = pts[0].x, cy = pts[0].y;
+    let hovered = -1;
+    let clicked = false;
+    const t0 = performance.now();
+    let last = t0;
+
+    const place = () => {
+      // vârful săgeții (≈2,1 în SVG) cade exact pe punct
+      cursor.style.transform = `translate3d(${(cx - 2).toFixed(1)}px, ${(cy - 1).toFixed(1)}px, 0)`;
     };
+    place();
 
-    // Pornim cursorul din primul tile
-    const first = tiles[scanOrder[0]];
-    let pos = getCenter(first);
-    cursor.style.transform = `translate(${pos.x - 7}px, ${pos.y - 10}px)`;
-    setHoveredTile(scanOrder[0]);
-
-    // O funcție recursivă ce parcurge path-ul
-    let stepIndex = 0;
-
-    const goNext = () => {
-      if (stepIndex >= scanOrder.length - 1) {
-        // am ajuns la ultimul (index 8, “Stifyy Trading”) -> click
-        clickFinal();
-        return;
+    const hitTest = () => {
+      let h = -1;
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (cx >= r.l && cx <= r.l + r.w && cy >= r.t && cy <= r.t + r.h) { h = i; break; }
       }
-
-      const fromIdx = scanOrder[stepIndex];
-      const toIdx = scanOrder[stepIndex + 1];
-      const fromTile = tiles[fromIdx];
-      const toTile = tiles[toIdx];
-      const start = getCenter(fromTile);
-      const end = getCenter(toTile);
-
-      // control point pentru curbă frumoasă
-      const ctrlX = (start.x + end.x) / 2 + (Math.random() * 60 - 30);
-      const ctrlY = (start.y + end.y) / 2 + (Math.random() * 60 - 30);
-
-      const t0 = performance.now();
-
-      const animateLeg = (now: number) => {
-        const raw = Math.min(1, (now - t0) / moveDur);
-        const p = easeInOutCubic(raw);
-        const pt = bezier(p, start.x, start.y, ctrlX, ctrlY, end.x, end.y);
-        cursor.style.transform = `translate(${pt.x - 7}px, ${pt.y - 10}px)`;
-        if (raw < 1) {
-          rafRef.current = requestAnimationFrame(animateLeg);
-        } else {
-          // hover scurt pe țintă
-          setHoveredTile(toIdx);
-          const hold = window.setTimeout(() => {
-            stepIndex++;
-            goNext();
-          }, hoverDur);
-          timers.current.push(hold as unknown as number);
-        }
-      };
-
-      rafRef.current = requestAnimationFrame(animateLeg);
+      if (h !== hovered) {
+        hovered = h;
+        setHoveredTile(h === -1 ? null : h);
+        if (h !== -1) sfx.blip();
+      }
     };
 
-    const clickFinal = () => {
-      const targetIdx = scanOrder[scanOrder.length - 1]; // indexul 8
+    const doClick = () => {
+      if (clicked) return;
+      clicked = true;
+      const targetIdx = scanOrder[lastK];
       const target = tiles[targetIdx];
-      const w = wrap.getBoundingClientRect();
-      const r = target.getBoundingClientRect();
-      const cx = r.left + r.width / 2 - w.left;
-      const cy = r.top + r.height / 2 - w.top;
-
-      setHoveredTile(targetIdx);
-
-      // mic overshoot înapoi, apoi click pulse
-      const overshoot = 12;
-      const midX = cx + (Math.random() < 0.5 ? overshoot : -overshoot);
-      const midY = cy + (Math.random() < 0.5 ? overshoot : -overshoot);
-
-      const t0 = performance.now();
-      const leg1 = 220;
-      const leg2 = 180;
-
-      const curPos = (() => {
-        const m = cursor.style.transform.match(/translate\(([^p]+)px,\s*([^p]+)px\)/);
-        if (m) return { x: parseFloat(m[1]) + 7, y: parseFloat(m[2]) + 10 };
-        return { x: pos.x, y: pos.y };
-      })();
-
-      const anim1 = (now: number) => {
-        const p = Math.min(1, (now - t0) / leg1);
-        const e = easeInOutCubic(p);
-        const x = curPos.x + (midX - curPos.x) * e;
-        const y = curPos.y + (midY - curPos.y) * e;
-        cursor.style.transform = `translate(${x - 7}px, ${y - 10}px)`;
-        if (p < 1) rafRef.current = requestAnimationFrame(anim1);
-        else {
-          const t1 = performance.now();
-          const anim2 = (now2: number) => {
-            const p2 = Math.min(1, (now2 - t1) / leg2);
-            const e2 = easeInOutCubic(p2);
-            const x2 = midX + (cx - midX) * e2;
-            const y2 = midY + (cy - midY) * e2;
-            cursor.style.transform = `translate(${x2 - 7}px, ${y2 - 10}px)`;
-            if (p2 < 1) rafRef.current = requestAnimationFrame(anim2);
-            else {
-              // click vizual:
-              setClickedTile(targetIdx);
-              target.classList.add("clicked");
-              const ripple = document.createElement("div");
-              ripple.className = "ripple";
-              ripple.style.left = `${cx}px`;
-              ripple.style.top = `${cy}px`;
-              wrap.appendChild(ripple);
-              setTimeout(() => ripple.remove(), 600);
-
-              // apoi ieșire
-              const hold = window.setTimeout(() => {
-                setLeaving(true);
-                const out = window.setTimeout(() => finish(), 420);
-                timers.current.push(out as unknown as number);
-              }, 900);
-              timers.current.push(hold as unknown as number);
-            }
-          };
-          rafRef.current = requestAnimationFrame(anim2);
-        }
-      };
-
-      rafRef.current = requestAnimationFrame(anim1);
+      cursor.classList.add("press");
+      const id1 = window.setTimeout(() => {
+        setClickedTile(targetIdx);
+        sfx.click();
+        target.classList.add("clicked");
+        const ripple = document.createElement("div");
+        ripple.className = "ripple";
+        ripple.style.left = `${cx}px`;
+        ripple.style.top = `${cy}px`;
+        wrap.appendChild(ripple);
+        window.setTimeout(() => ripple.remove(), 700);
+        const id2 = window.setTimeout(() => cursor.classList.remove("press"), 140);
+        const id3 = window.setTimeout(() => {
+          setLeaving(true);
+          const out = window.setTimeout(() => finish(), 420);
+          timers.current.push(out as unknown as number);
+        }, 900);
+        timers.current.push(id2 as unknown as number, id3 as unknown as number);
+      }, 110);
+      timers.current.push(id1 as unknown as number);
     };
 
-    // începem secvența
-    goNext();
+    const frame = (now: number) => {
+      const dt = Math.min(48, now - last);
+      last = now;
+      const el = now - t0;
+
+      // timp -> parametru pe spline; încetinește lângă foldere dar nu se oprește complet
+      const clampedEl = Math.min(el, totalDur);
+      const seg = Math.min(pts.length - 2, Math.floor(clampedEl / segDur));
+      const p = Math.min(1, (clampedEl - seg * segDur) / segDur);
+      const e = p * 0.55 + easeInOutCubic(p) * 0.45;
+      const tgt = pathAt(seg + e);
+
+      // urmărire cu inerție ușoară (independentă de FPS)
+      const a = 1 - Math.exp(-dt / 55);
+      cx += (tgt.x - cx) * a;
+      cy += (tgt.y - cy) * a;
+      place();
+      hitTest();
+
+      if (el < totalDur + settle) {
+        rafRef.current = requestAnimationFrame(frame);
+      } else {
+        cx = pts[pts.length - 1].x;
+        cy = pts[pts.length - 1].y;
+        place();
+        hitTest();
+        doClick();
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(frame);
   };
 
   if (!active) return null;
@@ -934,9 +914,10 @@ kbd { font: inherit; border: 1px solid var(--gl); border-bottom-width: 2px; bord
 .icon { width: min(78px, 16vmin); height: min(64px, 13vmin); filter: drop-shadow(0 6px 14px rgba(61,255,154,.28)); transition: transform .2s; }
 .tile.hover .icon { transform: scale(1.08); }
 .folder-label { max-width: 90%; font-size: 12px; letter-spacing: .04em; color: var(--ink); opacity: .92; text-align: center; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.cursor.press { scale: .8; }
 .ripple { position: absolute; width: 10px; height: 10px; border-radius: 50%; z-index: 4; transform: translate(-50%, -50%) scale(.4); background: radial-gradient(circle, rgba(61,255,154,.55) 0%, rgba(61,255,154,0) 70%); animation: ripple .65s ease-out forwards; pointer-events: none; }
 @keyframes ripple { to { transform: translate(-50%, -50%) scale(10); opacity: 0; } }
-.cursor { position: absolute; z-index: 6; width: 20px; height: 26px; left: 0; top: 0; transform: translate(-9999px, -9999px); pointer-events: none;
+.cursor { position: absolute; z-index: 6; width: 20px; height: 26px; left: 0; top: 0; transform: translate(-9999px, -9999px); pointer-events: none; will-change: transform; transform-origin: 2px 1px; transition: scale .12s ease;
   background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'><path d='M2 1v20l5.2-4.8 3.6 8 3-1.4-3.6-7.8H18z' fill='white' stroke='black' stroke-width='1.4' stroke-linejoin='round'/></svg>") no-repeat center / contain;
   filter: drop-shadow(0 0 8px rgba(61,255,154,.5)); }
 
