@@ -5,11 +5,10 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "PORT=${PORT:-3000} next start -p $PORT",
-    "postinstall": "next build"
+    "start": "next start --hostname 0.0.0.0"
   },
   "dependencies": {
-    "next": "14.2.5",
+    "next": "~15.5.29",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "recharts": "^2.12.0",
@@ -25,6 +24,6 @@
     "typescript": "^5.4.0"
   },
   "engines": {
-    "node": ">=18.x"
+    "node": "22.x"
   }
 }
