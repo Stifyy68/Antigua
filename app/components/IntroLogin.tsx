@@ -25,6 +25,7 @@ export default function IntroLogin({
   const [passLen, setPassLen] = useState(0);
   const [status, setStatus] = useState<"" | "Connecting…" | "Verifying…" | "Access Granted">("");
   const [caretInUser, setCaretInUser] = useState(true);
+  const [leaving, setLeaving] = useState(false);
 
   const timers = useRef<number[]>([]);
   const reduceMotion =
@@ -137,10 +138,14 @@ export default function IntroLogin({
               const idB = window.setTimeout(() => {
                 setPhase("granted"); setStatus("Access Granted");
                 const idC = window.setTimeout(() => {
-                  setPhase("done");
-                  if (showOnce) { try { localStorage.setItem(storageKey, "1"); } catch {} }
-                  setActive(false);
-                  onFinish?.();
+                  setLeaving(true);
+                  const idD = window.setTimeout(() => {
+                    setPhase("done");
+                    if (showOnce) { try { localStorage.setItem(storageKey, "1"); } catch {} }
+                    setActive(false);
+                    onFinish?.();
+                  }, 450);
+                  timers.current.push(idD as unknown as number);
                 }, grantedHold);
                 timers.current.push(idC as unknown as number);
               }, verifyingDelay);
@@ -160,6 +165,9 @@ export default function IntroLogin({
 
   if (!active) return null;
 
+  const lvl = phase === "connecting" ? 1 : phase === "verifying" ? 2 : phase === "granted" ? 3 : 0;
+  const busy = lvl === 1 || lvl === 2;
+
   return (
     <div
       role="dialog"
@@ -167,51 +175,75 @@ export default function IntroLogin({
       aria-label="Auto Login Cinematic"
       onClick={skip}
       style={styles.backdrop}
+      className={`il-root ${leaving ? "leaving" : ""}`}
     >
       <style>{css}</style>
 
-      <div style={styles.hud}>
-        <span style={{ opacity: 0.9 }}>Init boot · build 1.0.3 · europe-west4</span>
-        <span style={{ opacity: 0.6 }}>· Press S to skip</span>
+      <div className="il-aurora" />
+      <div className="il-grid" />
+      <div className="il-vignette" />
+
+      <div className="il-hud il-hud-l mono">
+        <span className="il-dot" />
+        <span>Init boot</span>
+        <span className="il-sep">/</span>
+        <span className="il-dim">build 1.0.3 · europe-west4</span>
+      </div>
+      <div className="il-hud il-hud-r mono">
+        <kbd>S</kbd><span className="il-dim">skip</span>
       </div>
 
-      <div style={styles.shell} className="intro-card gradient-line">
-        <div style={styles.headerRow}>
-          <div style={styles.logo}>¥</div>
-          <div style={styles.title}>Stifyy Core Node</div>
+      <div className={`il-stack ${lvl === 3 ? "granted" : ""}`}>
+        {/* Logo + wordmark */}
+        <div className="il-logo-wrap">
+          <div className={`il-ring ${busy ? "spin" : ""}`} />
+          <div className="il-logo">¥</div>
         </div>
+        <div className="il-word">STIFYY <b>TRADING</b></div>
+        <div className="il-tag mono">Core Node · secure session</div>
 
-        <div style={{ height: 10 }} />
+        {/* Card */}
+        <div className="il-card">
+          <div className="il-field">
+            <label className="il-lbl mono">Utilizator</label>
+            <div className="il-input">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden><circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.8"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+              <span className="mono il-text">{typedUser}</span>
+              {caretInUser && <span className="caret" />}
+            </div>
+          </div>
 
-        <label style={styles.label}>Utilizator</label>
-        <div style={styles.inputShell}>
-          <span style={styles.inputText} className="mono">{typedUser}</span>
-          {caretInUser && <span className="caret" />}
+          <div className="il-field">
+            <label className="il-lbl mono">Parolă</label>
+            <div className="il-input">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" strokeWidth="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+              <span className="mono il-text il-dots">{passLen > 0 ? "•".repeat(passLen) : ""}</span>
+              {!caretInUser && <span className="caret" />}
+            </div>
+          </div>
+
+          <button type="button" className="btn-sheen il-btn" tabIndex={-1}>
+            {busy ? "Se conectează…" : lvl === 3 ? "Conectat" : "Log In"}
+          </button>
+
+          <div className="il-lvl" aria-hidden>
+            <span className={lvl >= 1 ? "on" : ""} />
+            <span className={lvl >= 2 ? "on" : ""} />
+            <span className={lvl >= 3 ? "on" : ""} />
+          </div>
+          <div aria-live="polite" className={`status mono ${phase === "granted" ? "granted" : ""}`}>
+            {status || "\u00A0"}
+          </div>
+
+          {phase === "granted" && (
+            <div className="scanline">
+              <div className="il-check">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </div>
+              <div className="il-granted-txt">Access Granted</div>
+            </div>
+          )}
         </div>
-
-        <div style={{ height: 10 }} />
-
-        <label style={styles.label}>Parolă</label>
-        <div style={styles.inputShell}>
-          <span style={styles.inputText} className="mono">
-            {passLen > 0 ? "•".repeat(passLen) : ""}
-          </span>
-          {!caretInUser && <span className="caret" />}
-        </div>
-
-        <div style={{ height: 14 }} />
-
-        <button type="button" style={styles.loginBtn} className="btn-sheen">
-          Log In
-        </button>
-
-        <div style={{ height: 12 }} />
-
-        <div aria-live="polite" className={`status ${phase === "granted" ? "granted" : ""}`}>
-          {status}
-        </div>
-
-        {phase === "granted" && <div className="scanline">Access Granted</div>}
       </div>
     </div>
   );
@@ -221,111 +253,99 @@ const styles: Record<string, React.CSSProperties> = {
   backdrop: {
     position: "fixed",
     inset: 0,
-    background:
-      "radial-gradient(80% 60% at 20% 10%, rgba(99,102,241,0.22), transparent 60%), radial-gradient(80% 60% at 80% 90%, rgba(14,165,233,0.18), transparent 60%), rgba(2,6,23,0.92)",
+    background: "#03060e",
     zIndex: 9999,
     display: "grid",
     placeItems: "center",
     cursor: "pointer",
-  },
-  hud: {
-    position: "fixed",
-    top: 12,
-    left: 12,
-    fontSize: 12,
-    color: "#9fb3c8",
-    display: "flex",
-    gap: 8,
-    userSelect: "none",
-    pointerEvents: "none",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
-  },
-  shell: {
-    width: 440,
-    maxWidth: "92vw",
-    background: "rgba(7,16,41,0.88)",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 14,
-    padding: 16,
-    boxShadow: "0 20px 60px rgba(0,0,0,0.5)",
-    backdropFilter: "blur(6px)",
-    position: "relative",
-  },
-  headerRow: { display: "flex", alignItems: "center", gap: 10 },
-  logo: {
-    width: 36, height: 36, borderRadius: 10, background: "#10b981",
-    display: "grid", placeItems: "center", color: "#012018", fontWeight: 900,
-    boxShadow: "0 8px 20px rgba(16,185,129,0.25), inset 0 1px 0 rgba(255,255,255,0.25)",
-  },
-  title: { fontWeight: 800, color: "#cfe9df", fontSize: 18, letterSpacing: 0.3 },
-  label: { color: "#cbd5e1", fontSize: 12, userSelect: "none" },
-  inputShell: {
-    height: 40, borderRadius: 10, background: "#0b1734",
-    border: "1px solid rgba(255,255,255,0.08)", display: "flex",
-    alignItems: "center", padding: "0 12px", position: "relative", overflow: "hidden",
-  },
-  inputText: { color: "#e6edf3", fontSize: 14, letterSpacing: 0.1 },
-  loginBtn: {
-    height: 42, width: "100%", borderRadius: 10,
-    background: "linear-gradient(135deg, #0ea5a4, #22c55e, #6366f1)",
-    border: 0, color: "white", fontWeight: 800, letterSpacing: 0.4,
-    cursor: "pointer", boxShadow: "0 8px 22px rgba(0,0,0,0.35)",
+    overflow: "hidden",
   },
 };
 
 const css = `
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
+.il-root {
+  --em: #34e0a1; --cy: #38bdf8; --ind: #818cf8; --ink: #e8f1ff; --mut: #8ea3bf;
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: opacity .45s ease, transform .45s ease, filter .45s ease;
+}
+.il-root.leaving { opacity: 0; transform: scale(1.04); filter: blur(8px); }
+.il-root * { box-sizing: border-box; }
+.mono { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace; }
+.il-dim { color: var(--mut); }
 
-  .caret {
-    width: 10px; height: 18px; margin-left: 6px; border-radius: 2px;
-    background: linear-gradient(180deg, rgba(99,102,241,0.9), rgba(14,165,233,0.9));
-    filter: drop-shadow(0 0 6px rgba(14,165,233,0.6));
-    animation: caretBlink 0.55s step-end infinite;
-  }
-  @keyframes caretBlink { 50% { opacity: 0; } }
+.il-aurora { position: absolute; inset: -20%; pointer-events: none;
+  background:
+    radial-gradient(40% 40% at 20% 25%, rgba(129,140,248,.30), transparent 70%),
+    radial-gradient(40% 40% at 80% 20%, rgba(52,224,161,.20), transparent 70%),
+    radial-gradient(45% 45% at 70% 85%, rgba(56,189,248,.24), transparent 70%);
+  filter: blur(30px); animation: ilFloat 14s ease-in-out infinite alternate; }
+@keyframes ilFloat { to { transform: translate3d(-3%, 3%, 0) scale(1.06); } }
+.il-grid { position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(60% 55% at 50% 50%, #000 10%, transparent 75%); -webkit-mask-image: radial-gradient(60% 55% at 50% 50%, #000 10%, transparent 75%); }
+.il-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 90% at 50% 50%, transparent 50%, rgba(0,0,0,.6)); }
 
-  .gradient-line::before {
-    content: ""; position: absolute; inset: 0;
-    border-radius: 14px; padding: 1px;
-    background: linear-gradient(135deg, rgba(99,102,241,0.35), rgba(20,184,166,0.35), rgba(14,165,233,0.35));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor; mask-composite: exclude;
-    pointer-events: none;
-  }
+.il-hud { position: fixed; top: 18px; z-index: 5; display: flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; pointer-events: none; user-select: none; }
+.il-hud-l { left: 22px; } .il-hud-r { right: 22px; }
+.il-sep { opacity: .35; }
+.il-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--em); box-shadow: 0 0 10px var(--em); animation: ilBlink 1.6s ease-in-out infinite; }
+@keyframes ilBlink { 50% { opacity: .3; } }
+kbd { font: inherit; border: 1px solid rgba(255,255,255,.2); border-bottom-width: 2px; border-radius: 6px; padding: 2px 7px; background: rgba(255,255,255,.05); color: var(--ink); }
 
-  .btn-sheen { position: relative; overflow: hidden; }
-  .btn-sheen::after {
-    content:""; position:absolute; inset:0;
-    background: linear-gradient(120deg, rgba(255,255,255,0.18), transparent 40%, rgba(255,255,255,0.18) 60%, transparent 100%);
-    background-size: 200% 100%; transform: translateX(-30%);
-    opacity: 0; transition: opacity .2s ease, transform .6s ease;
-    pointer-events:none;
-  }
-  .btn-sheen:hover::after { opacity: 1; transform: translateX(10%); }
+.il-stack { position: relative; z-index: 2; width: min(440px, 92vw); display: flex; flex-direction: column; align-items: center; animation: ilRise .7s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes ilRise { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
 
-  .status {
-    color: #9fb3c8; font-size: 12.5px; user-select: none;
-    text-shadow: 0 1px 0 rgba(0,0,0,0.4);
-  }
-  .status.granted {
-    color: #34d399;
-    text-shadow: 0 0 10px rgba(52,211,153,0.35), 0 0 2px rgba(0,0,0,0.4);
-  }
+.il-logo-wrap { position: relative; width: 84px; height: 84px; display: grid; place-items: center; margin-bottom: 14px; }
+.il-logo { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; font-weight: 900; font-size: 28px; color: #02150e;
+  background: linear-gradient(145deg, #6dffc6, var(--em) 55%, #1fb583);
+  box-shadow: 0 14px 40px rgba(52,224,161,.35), inset 0 1px 0 rgba(255,255,255,.55); }
+.il-ring { position: absolute; inset: 0; border-radius: 28px; border: 1.5px solid transparent;
+  background: conic-gradient(from 0deg, rgba(52,224,161,0), rgba(52,224,161,.9), rgba(56,189,248,.9), rgba(129,140,248,0)) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; opacity: .5; }
+.il-ring.spin { opacity: 1; animation: ilSpin 1.1s linear infinite; }
+@keyframes ilSpin { to { transform: rotate(360deg); } }
 
-  .scanline {
-    position: absolute; inset: 10px; border-radius: 10px;
-    display: grid; place-items: center; font-weight: 900; letter-spacing: 1px;
-    color: #d9ffe9; text-shadow:
-      0 0 12px rgba(34,197,94,0.6),
-      -1px 0 rgba(34,197,94,0.4),
-      1px 0 rgba(14,165,233,0.4);
-    mix-blend-mode: screen;
-    pointer-events: none;
-    animation: grantedPop .35s ease-out both;
-  }
-  @keyframes grantedPop {
-    from { transform: scale(0.98); opacity: 0; filter: blur(2px) saturate(1.15); }
-    to   { transform: scale(1);    opacity: 1; filter: blur(0)   saturate(1); }
-  }
+.il-word { font-weight: 300; font-size: 30px; letter-spacing: .32em; padding-left: .32em; }
+.il-word b { font-weight: 800; background: linear-gradient(90deg, var(--em), var(--cy)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.il-tag { margin: 8px 0 26px; font-size: 11px; letter-spacing: .24em; text-transform: uppercase; color: var(--mut); }
+
+.il-card { position: relative; width: 100%; padding: 22px; border-radius: 20px; overflow: hidden;
+  background: rgba(10,16,32,.62); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255,255,255,.10);
+  box-shadow: 0 40px 90px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08); transition: border-color .4s, box-shadow .4s; }
+.il-stack.granted .il-card { border-color: rgba(52,224,161,.65); box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 80px rgba(52,224,161,.25), inset 0 1px 0 rgba(255,255,255,.08); }
+.il-field + .il-field { margin-top: 14px; }
+.il-lbl { display: block; font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--mut); margin-bottom: 8px; }
+.il-input { height: 48px; display: flex; align-items: center; gap: 11px; padding: 0 14px; border-radius: 12px; color: var(--mut);
+  background: rgba(0,0,0,.32); border: 1px solid rgba(255,255,255,.09); overflow: hidden; }
+.il-text { color: var(--ink); font-size: 15px; letter-spacing: .03em; }
+.il-dots { letter-spacing: .22em; }
+.caret { width: 9px; height: 19px; border-radius: 2px; background: linear-gradient(180deg, var(--em), var(--cy)); box-shadow: 0 0 10px rgba(52,224,161,.7); animation: caretBlink .6s step-end infinite; }
+@keyframes caretBlink { 50% { opacity: 0; } }
+
+.il-btn { margin-top: 20px; width: 100%; height: 50px; border: 0; border-radius: 12px; cursor: pointer; position: relative; overflow: hidden;
+  font-weight: 700; font-size: 14px; letter-spacing: .06em; color: #031510;
+  background: linear-gradient(135deg, var(--em), var(--cy) 70%, var(--ind)); box-shadow: 0 12px 34px rgba(56,189,248,.25); }
+.btn-sheen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255,255,255,.5) 50%, transparent 70%); transform: translateX(-120%); animation: ilSheen 2.6s ease-in-out infinite; }
+@keyframes ilSheen { 60%,100% { transform: translateX(120%); } }
+
+.il-lvl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 18px; }
+.il-lvl span { height: 3px; border-radius: 3px; background: rgba(255,255,255,.09); transition: background .3s, box-shadow .3s; }
+.il-lvl span.on { background: linear-gradient(90deg, var(--em), var(--cy)); box-shadow: 0 0 10px rgba(52,224,161,.6); }
+.status { margin-top: 10px; min-height: 18px; font-size: 12px; letter-spacing: .08em; color: var(--mut); user-select: none; }
+.status.granted { color: var(--em); text-shadow: 0 0 12px rgba(52,224,161,.5); }
+
+.scanline { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: rgba(4,12,20,.86); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: ilGrant .4s ease-out both; }
+.scanline::after { content: ""; position: absolute; left: 0; right: 0; height: 90px; top: -90px; background: linear-gradient(to bottom, transparent, rgba(52,224,161,.22), transparent); animation: ilScan 1s ease-in-out .1s both; }
+@keyframes ilScan { to { top: 100%; } }
+@keyframes ilGrant { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+.il-check { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--em); border: 2px solid var(--em); box-shadow: 0 0 36px rgba(52,224,161,.45), inset 0 0 20px rgba(52,224,161,.2); animation: ilPop .5s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes ilPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.il-granted-txt { font-weight: 800; font-size: 14px; letter-spacing: .34em; padding-left: .34em; text-transform: uppercase; color: #dffff2; text-shadow: 0 0 16px rgba(52,224,161,.6); }
+
+@media (max-width: 480px) { .il-word { font-size: 22px; } }
+@media (prefers-reduced-motion: reduce) { .il-root *, .il-root *::before, .il-root *::after { animation: none !important; transition: none !important; } }
 `;
